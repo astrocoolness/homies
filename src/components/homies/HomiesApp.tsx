@@ -46,6 +46,8 @@ import { STAGES } from "@/game/types";
 import { SettingsSheet } from "./SettingsSheet";
 import { CustomHome } from "./CustomHome";
 import { ChatSheet } from "./ChatSheet";
+import { SocialShell } from "@/features/social/SocialShell";
+import { useSocial } from "@/features/social/store";
 
 const FOOD_ICONS: Record<FoodIcon, LucideIcon> = {
   cake: Cake,
@@ -145,6 +147,22 @@ function Device() {
   const dismissRecap = useHomies((s) => s.dismissRecap);
   const [settings, setSettings] = useState<null | "home" | "create">(null);
   const [chat, setChat] = useState(false);
+  const [mode, setMode] = useState<"stage" | "social">("stage");
+  const [visitBanner, setVisitBanner] = useState<string | null>(null);
+  const socialSnapshot = useSocial((s) => s.snapshot);
+  const consumePetReaction = useSocial((s) => s.consumePetReaction);
+  const socialBadge =
+    socialSnapshot.threads.reduce((sum, t) => sum + t.unread, 0) +
+    socialSnapshot.friends.filter((f) => f.status === "pending_in").length;
+
+  useEffect(() => {
+    if (mode !== "stage") return;
+    const msg = consumePetReaction();
+    if (!msg) return;
+    setVisitBanner(msg);
+    const timer = setTimeout(() => setVisitBanner(null), 4200);
+    return () => clearTimeout(timer);
+  }, [mode, socialSnapshot.pendingPetReaction, consumePetReaction]);
   bindProfiles(save.homies);
   const id = save.activeId;
   const info = describe(save, id);
@@ -163,7 +181,38 @@ function Device() {
             {roster.length} Homies
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-1.5">
+          <div className="flex rounded-full bg-cream-2 p-0.5" role="tablist" aria-label="Workspace">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "stage"}
+              onClick={() => setMode("stage")}
+              className={cx(
+                "rounded-full px-2.5 py-1.5 font-display text-xs leading-none transition-colors",
+                mode === "stage" ? "bg-paper text-ink shadow-xs" : "text-ink-soft",
+              )}
+            >
+              Stage
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "social"}
+              onClick={() => setMode("social")}
+              className={cx(
+                "relative rounded-full px-2.5 py-1.5 font-display text-xs leading-none transition-colors",
+                mode === "social" ? "bg-tomato text-paper shadow-xs" : "text-ink-soft",
+              )}
+            >
+              Social
+              {socialBadge > 0 && mode !== "social" && (
+                <span className="ml-1 inline-flex size-4 items-center justify-center rounded-full bg-tomato text-[10px] font-bold text-paper">
+                  {socialBadge}
+                </span>
+              )}
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => setSettings("home")}
@@ -183,6 +232,10 @@ function Device() {
         </div>
       </header>
 
+      {mode === "social" ? (
+        <SocialShell onReturnToStage={() => setMode("stage")} />
+      ) : (
+        <>
       <div className="mt-3 flex gap-2 overflow-x-auto">
         {roster.map((hid) => {
           const homie = save.homies[hid];
@@ -220,7 +273,7 @@ function Device() {
 
       <div className="relative mt-3 flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-          {view === "care" && <CareView />}
+          {view === "care" && <CareView visitBanner={visitBanner} />}
           {view === "care" && save.homies[id].hatchedAt != null && <CareDock onChat={() => setChat(true)} />}
           {view === "episode" && <EpisodeView />}
           {view === "home" && <HomeView />}
@@ -269,6 +322,8 @@ function Device() {
           </div>
         )}
       </div>
+        </>
+      )}
       {chat && save.homies[id]?.hatchedAt != null && <ChatSheet key={id} id={id} onClose={() => setChat(false)} />}
       {settings && (
         <SettingsSheet
@@ -282,7 +337,7 @@ function Device() {
   );
 }
 
-function CareView() {
+function CareView({ visitBanner }: { visitBanner: string | null }) {
   const save = useHomies((s) => s.save);
   const hatch = useHomies((s) => s.hatch);
   const act = useHomies((s) => s.act);
@@ -316,9 +371,9 @@ function CareView() {
   return (
     <div className="flex flex-col">
       <div className="relative flex justify-center pt-1">
-        {speech && (
+        {(speech || visitBanner) && (
           <p className="pop-in absolute top-0 z-10 max-w-[16rem] rounded-2xl bg-paper px-3 py-2 text-center text-sm text-pretty text-ink shadow-sm">
-            {speech}
+            {speech ?? visitBanner}
           </p>
         )}
         <button
@@ -333,7 +388,7 @@ function CareView() {
             alt={`${nameOf(id)}, ${STAGE_LABEL[homie.stage]}`}
             className={cx(
               "h-48 w-48 object-contain",
-              homie.sleeping ? "homie-bob-slow" : "homie-bob",
+              visitBanner ? "homie-visit-hop" : homie.sleeping ? "homie-bob-slow" : "homie-bob",
               homie.sick || homie.stats.health < 40 ? "mood-sick" : low ? "mood-low" : undefined,
             )}
           />

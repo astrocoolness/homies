@@ -3,7 +3,8 @@ import { ImagePlus, Sparkles, X } from "lucide-react";
 import { bioOf, isBuiltin, nameOf } from "@/game/content";
 import { inventHomie } from "@/game/invent";
 import { idsOf } from "@/game/logic";
-import { readKeeperId } from "@/game/keeper";
+import { KEEPER_RE, readKeeperId } from "@/game/keeper";
+import { useSocial } from "@/features/social/store";
 import { mintHomie } from "@/game/mint";
 import { DESCRIPTORS } from "@/game/sheet";
 import { useHomies } from "@/game/store";
@@ -154,6 +155,26 @@ export function SettingsSheet({
               >
                 Copy code
               </button>
+              <button
+                type="button"
+                className="min-h-11 flex-1 rounded-2xl bg-cream text-sm text-ink"
+                onClick={() => {
+                  if (!shelf) return;
+                  const blob = new Blob(
+                    [JSON.stringify({ app: "HOMIES", shelfCode: shelf, exportedAt: new Date().toISOString() }, null, 2)],
+                    { type: "application/json" },
+                  );
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `homies-shelf-${shelf.slice(0, 8)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setShelfNote("Backup file saved.");
+                }}
+              >
+                Save backup
+              </button>
             </div>
             <label className="mt-3 block text-sm text-ink-soft" htmlFor="shelf-code">
               Open a shelf
@@ -177,14 +198,19 @@ export function SettingsSheet({
                     setShelfNote(result.error);
                     return;
                   }
-                  setShelf(readKeeperId());
+                  const nextId = readKeeperId();
+                  setShelf(nextId);
+                  useSocial.getState().hydrate(nextId);
                   setPaste("");
-                  setShelfNote(result.arrived.length ? "Shelf opened." : "This phone is on that shelf.");
+                  setShelfNote(result.arrived.length ? "Shelf opened & synced." : "This phone is on that shelf.");
                 });
               }}
             >
               Open that shelf
             </button>
+            {paste.trim().length > 0 && !KEEPER_RE.test(paste.trim().toLowerCase()) ? (
+              <p className="mt-1.5 text-xs text-tomato">Expected format: k followed by 32 hex characters.</p>
+            ) : null}
             {shelfNote ? <p className="mt-2 text-sm text-ink-soft">{shelfNote}</p> : null}
           </div>
         </div>
@@ -370,8 +396,13 @@ function Maker({
       <button
         type="button"
         onClick={() => fileRef.current?.click()}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          void onFile(event.dataTransfer.files?.[0]);
+        }}
         disabled={photoBusy}
-        className="mt-2 flex min-h-24 w-full items-center gap-3 rounded-2xl bg-paper px-3 text-left disabled:opacity-50"
+        className="mt-2 flex min-h-24 w-full items-center gap-3 rounded-2xl border border-dashed border-line bg-paper px-3 text-left disabled:opacity-50"
       >
         {photo ? (
           <img src={photo} alt="" className="size-16 rounded-2xl object-cover" />
@@ -382,7 +413,9 @@ function Maker({
         )}
         <span>
           <span className="block font-display text-ink">{photoBusy ? "Reading photo..." : photo ? "Change photo" : "Upload a photo"}</span>
-          <span className="block text-sm text-ink-soft">We'll draw them as a Homie, still them.</span>
+          <span className="block text-sm text-ink-soft">
+            {photo ? "Photo ready for minting · tap or drop to swap." : "Tap or drop a JPG/PNG — we'll draw them as a Homie."}
+          </span>
         </span>
       </button>
       <input
