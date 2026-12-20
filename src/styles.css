@@ -60,6 +60,12 @@
   }
 }
 
+@keyframes homie-visit-hop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-14px) scale(1.04) rotate(-2deg); }
+  60% { transform: translateY(-4px) scale(0.98) rotate(2deg); }
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;
@@ -73,6 +79,9 @@
 
 .homie-bob {
   animation: homie-bob 2.6s ease-in-out infinite;
+}
+.homie-visit-hop {
+  animation: homie-visit-hop 700ms ease-in-out 2;
 }
 .homie-bob-slow {
   animation: homie-bob 4.4s ease-in-out infinite;
@@ -100,6 +109,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .homie-visit-hop,
   .homie-bob,
   .homie-bob-slow,
   .egg-wobble,
