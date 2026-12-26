@@ -500,6 +500,7 @@ export function createHeadInjector(ctx = {}) {
       creator: normalized.creator,
       creatorId: normalized.creatorId,
       host: normalized.host,
+      base: normalized.base,
       cwd: normalized.cwd,
       site: normalized.site,
     });

@@ -55,7 +55,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number) {
 }
 
 /** A card worth sending someone: the picture, what happened, and nothing else. */
-export async function storyCard(input: { image: string; title: string; story: string[]; text: string; homie: string }): Promise<Blob> {
+export async function storyCard(input: { image: string; title: string; story: string[]; text: string; homie: string; whole?: boolean }): Promise<Blob> {
   await document.fonts?.ready;
   const img = await open(input.image);
   const W = 1080;
@@ -76,7 +76,8 @@ export async function storyCard(input: { image: string; title: string; story: st
   ctx.fillStyle = "#fffaf3";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const w = W - pad * 2;
-  const scale = Math.max(w / img.width, shotH / img.height);
+  // A photo fills the frame. A portrait has to fit in it, hair and all.
+  const scale = input.whole ? Math.min(w / img.width, shotH / img.height) * 0.94 : Math.max(w / img.width, shotH / img.height);
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(pad, pad, w, shotH, 40);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { askHomie, boredLine } from "@/game/chat";
+import { askHomie, boredLine, localAnswer } from "@/game/chat";
+import { STATIC } from "@/lib/base";
 import { bioOf, nameOf } from "@/game/content";
 import { moodOf } from "@/game/mood";
 import { personaOf } from "@/game/personas";
@@ -89,10 +90,11 @@ export function ChatSheet({ id, onClose }: { id: string; onClose: () => void }) 
     setSending(true);
     try {
       const profile = homie.profile;
-      const reply = await askHomie({
+      const voice = voiceOf(id, profile?.job ?? "", profile?.homeTitle ?? "");
+      const reply = STATIC ? { text: localAnswer(name, voice, question, prior.length) } : await askHomie({
         data: {
           name,
-          voice: voiceOf(id, profile?.job ?? "", profile?.homeTitle ?? ""),
+          voice,
           question,
           prior,
           mood: moodOf(homie),

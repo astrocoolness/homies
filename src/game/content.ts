@@ -192,7 +192,7 @@ export function homeOf(id: HomieId) {
 
 export function portraitOf(id: HomieId, stage: Stage) {
   const portrait = customOf(id)?.portrait;
-  if (portrait?.includes("{stage}")) return portrait.replaceAll("{stage}", stage);
+  if (portrait?.includes("{stage}")) return asset(portrait.replaceAll("{stage}", stage));
   if (portrait) return portrait;
   if (isBuiltin(id)) return asset(`homies/${id}-${stage}.png`);
   return EGG_SRC;

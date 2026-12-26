@@ -1,4 +1,3 @@
-import { asset } from "../lib/base";
 import { DESCRIPTORS, templateSheet } from "./sheet";
 import type { CustomProfile, Food, FoodIcon, Stage } from "./types";
 
@@ -117,7 +116,8 @@ const STYLES = ["tony", "betty", "nori"] as const;
 export function originalStylePortrait(id: string) {
   let n = 0;
   for (let i = 0; i < id.length; i += 1) n = (n + id.charCodeAt(i)) % STYLES.length;
-  return asset(`homies/${STYLES[n]}-{stage}.png`);
+  // Kept without the mount folder: this gets saved, and saves move between sites.
+  return `/homies/${STYLES[n]}-{stage}.png`;
 }
 
 type Rng = () => number;

@@ -3,6 +3,7 @@ import { Camera } from "lucide-react";
 import { portraitSrc, roomOf } from "@/game/content";
 import { MOMENT_CAP, takeMoment } from "@/game/moments";
 import { dropReel, listReels, type SavedReel } from "@/game/reels";
+import { STATIC } from "@/lib/base";
 import { forgetCloudReel } from "@/game/cloud-sync";
 import { useHomies } from "@/game/store";
 
@@ -211,7 +212,7 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
           ))}
         </div>
       )}
-      <div className="mt-3 flex flex-col gap-2">
+      {!STATIC && <div className="mt-3 flex flex-col gap-2">
         <button
           type="button"
           onClick={() => void film()}
@@ -235,7 +236,7 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
         {!featured && !error && phase === "idle" && (
           <p className="text-sm text-ink-soft">A picture of them at home. It's kept with your shelf.</p>
         )}
-      </div>
+      </div>}
       <style>{`
         @keyframes homie-moment-cinema {
           0% { transform: scale(1.02) translateY(0px) rotate(0deg); }

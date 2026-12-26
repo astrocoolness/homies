@@ -1,4 +1,4 @@
-import { BASE } from "@/lib/base";
+import { BASE, STATIC } from "@/lib/base";
 import { create } from "zustand";
 import {
   SAVE_KEY,
@@ -342,7 +342,7 @@ export const useHomies = create<State>((set, get) => {
       unlockAudio();
       let made: Arc | null = null;
       // Every third one is written for them. Homies of real people only get the hand-written ones.
-      if (save.situations.told % 3 === 2 && !h.friend && navigator.onLine) {
+      if (save.situations.told % 3 === 2 && !h.friend && !STATIC && navigator.onLine) {
         set({ brewing: true });
         const mate = Object.keys(save.homies).find((o) => o !== id && save.homies[o]!.hatchedAt != null);
         made = await writeSituation({

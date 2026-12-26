@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Share2, Sparkles, X } from "lucide-react";
-import { nameOf } from "@/game/content";
+import { nameOf, portraitOf } from "@/game/content";
+import { STATIC } from "@/lib/base";
 import { takeMoment } from "@/game/moments";
 import { sendCard, storyCard } from "@/game/photo";
 import { scene } from "@/game/situations/engine";
@@ -144,9 +145,10 @@ function End({ ending, onClose }: { ending: Ending; onClose: () => void }) {
   }
 
   async function share() {
-    if (!shot) return;
+    const image = shot?.url ?? (homie ? portraitOf(ending.homieId, homie.stage) : "");
+    if (!image) return;
     try {
-      await sendCard(await storyCard({ image: shot.url, title: ending.title, story: ending.story, text: ending.text, homie: nameOf(ending.homieId) }), ending.title);
+      await sendCard(await storyCard({ image, whole: !shot, title: ending.title, story: ending.story, text: ending.text, homie: nameOf(ending.homieId) }), ending.title);
     } catch {
       setError("That didn't save. Try once more.");
     }
@@ -182,7 +184,7 @@ function End({ ending, onClose }: { ending: Ending; onClose: () => void }) {
       )}
       {error && <p className="mt-3 text-pretty text-sm text-tomato-deep">{error}</p>}
       <div className="mt-5 grid grid-cols-2 gap-2">
-        {shot && !shot.blob.type.startsWith("video/") ? (
+        {STATIC || (shot && !shot.blob.type.startsWith("video/")) ? (
           <button type="button" onClick={() => void share()} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-cream-2 font-display text-ink">
             <Share2 className="size-4 text-tomato" aria-hidden /> Share
           </button>

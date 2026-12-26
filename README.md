@@ -11,4 +11,12 @@ Backend: `BACKEND_SETUP.md`. Before a pull request: `npm run check`.
 
 ## Running under a folder
 
-`HOMIES_BASE=/thehomies VITE_PUBLIC_HOSTNAME=rva.guru npm run build` builds the copy served at rva.guru/thehomies. Leave both unset and the app sits at the root of its own site.
+Build with `HOMIES_BASE=/thehomies` and the app lives in that folder. Leave it unset and it sits at the root of its own site.
+
+rva.guru/thehomies is a copy with no server. Homies, chat, situations and saves all run on the device; AI drawing, cloud saves and friend links are hidden. To refresh it:
+
+```
+export HOMIES_BASE=/thehomies VITE_HOMIES_STATIC=1 VITE_PUBLIC_HOSTNAME=rva.guru
+npm run build
+node scripts/export-static.mjs ../rva-guru-full-stack-platform/public/thehomies
+```

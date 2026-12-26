@@ -1,9 +1,12 @@
+import { STATIC } from "../lib/base";
+
 const KEY = "homies.keeper";
 
 export const KEEPER_RE = /^k[a-f0-9]{32}$/;
 
 export function readKeeperId(): string {
-  if (typeof localStorage === "undefined") return "";
+  // No server to keep a shelf on, so no code: every cloud call stops here.
+  if (STATIC || typeof localStorage === "undefined") return "";
   try {
     const existing = localStorage.getItem(KEY);
     if (existing && KEEPER_RE.test(existing)) return existing;

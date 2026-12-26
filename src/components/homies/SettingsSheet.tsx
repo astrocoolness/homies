@@ -6,9 +6,12 @@ import { inventHomie } from "@/game/invent";
 import { idsOf } from "@/game/logic";
 import { readKeeperId } from "@/game/keeper";
 import { mintHomie } from "@/game/mint";
+import { originalStylePortrait } from "@/game/cast";
+import { randomFacts } from "@/game/characters";
+import { STATIC } from "@/lib/base";
 import { personaInfo, personaOf, type PersonaId } from "@/game/personas";
 import { REFERENCE_PX, fitFile, fitImage } from "@/game/photo";
-import { DESCRIPTORS } from "@/game/sheet";
+import { DESCRIPTORS, cleanName, clip, templateSheet } from "@/game/sheet";
 import { PersonaPicker } from "./PersonaPicker";
 import { useHomies } from "@/game/store";
 import type { Clock, CustomProfile, HomieId, Stage } from "@/game/types";
@@ -115,7 +118,7 @@ export function SettingsSheet({
             </div>
           </fieldset>
           <p className="mt-4 text-sm text-ink-soft">
-            The house starts with two Homies, picked from a few hundred. There's room for four more: draw one from a photo, or hit Surprise me.
+            The house starts with two Homies, picked from a few hundred. There's room for four more: make one from a photo, or hit Surprise me.
           </p>
           <ul className="mt-4 space-y-2">
             {idsOf(save).map((id) => {
@@ -125,7 +128,7 @@ export function SettingsSheet({
                   <p className="font-display text-lg text-ink">{nameOf(id)}</p>
                   <p className="text-sm text-pretty text-ink-soft">{bioOf(id)}</p>
                   {homie.profile && homie.friend?.status !== "claimed" && <PersonaRow id={id} />}
-                  {id.startsWith("c") && <FriendRow id={id} />}
+                  {id.startsWith("c") && !STATIC && <FriendRow id={id} />}
                   {!isBuiltin(id) && idsOf(save).length > 1 && (
                     <button
                       type="button"
@@ -145,7 +148,7 @@ export function SettingsSheet({
               );
             })}
           </ul>
-          <div className="mt-4 rounded-2xl bg-paper px-3 py-3">
+          {!STATIC && <div className="mt-4 rounded-2xl bg-paper px-3 py-3">
             <p className="font-display text-lg text-ink">Shelf</p>
             <p className="text-sm text-pretty text-ink-soft">
               Everyone here, with their photos and stories, is kept under this code. Paste it on another phone to open the same house. It works like a password, so only share it with yourself.
@@ -197,12 +200,12 @@ export function SettingsSheet({
               Open that shelf
             </button>
             {shelfNote ? <p className="mt-2 text-sm text-ink-soft">{shelfNote}</p> : null}
-          </div>
+          </div>}
           <div className="mt-6 pb-4">
             {armed ? (
               <div className="rounded-2xl bg-paper p-3">
                 <p className="text-pretty text-ink">
-                  This lets all {idsOf(save).length} Homies go, with their photos and stories, on this phone and on the shelf. It can't be undone.
+                  This lets all {idsOf(save).length} Homies go, with their photos and stories, {STATIC ? "for good" : "on this phone and on the shelf"}. It can't be undone.
                 </p>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => setArmed(false)} className="min-h-12 rounded-2xl bg-cream font-display text-ink">
@@ -374,6 +377,11 @@ function Maker({
     if (full || busy) return;
     setSurpriseBusy(true);
     setError(null);
+    if (STATIC) {
+      const facts = randomFacts(neighbors);
+      onDone({ ...templateSheet(facts), name: facts.name, persona: facts.persona, portrait: originalStylePortrait(facts.name) }, facts.stage);
+      return;
+    }
     try {
       const result = await inventHomie({ data: { neighbors } });
       if (!result.ok) {
@@ -392,6 +400,15 @@ function Maker({
 
   async function make() {
     if (full || busy) return;
+    if (STATIC) {
+      if (cleanName(name).length < 2) return setError("Give them a name.");
+      if (picked.length < 2) return setError("Pick at least two traits.");
+      if ([home, days, habit].some((line) => clip(line, 80).length < 2)) return setError("Say where they live, how they spend the day, and one habit.");
+      const facts = { name: cleanName(name), descriptors: picked, home: clip(home, 80), days: clip(days, 80), habit: clip(habit, 80), stage, neighbors, persona };
+      setMakeBusy(true);
+      onDone({ ...templateSheet(facts), persona, portrait: photo ? await fitImage(photo, 512, 0.8) : originalStylePortrait(facts.name) }, stage);
+      return;
+    }
     if (!photo) {
       setError("Add a photo so they have a face.");
       return;
@@ -507,7 +524,7 @@ function Maker({
         )}
         <span>
           <span className="block font-display text-ink">{photoBusy ? "Reading photo..." : photo ? "Change photo" : "Upload a photo"}</span>
-          <span className="block text-sm text-ink-soft">We'll draw them as a Homie. The photo itself isn't kept.</span>
+          <span className="block text-sm text-ink-soft">{STATIC ? "This becomes their portrait, and stays on this device. Skip it and we'll pick one." : "We'll draw them as a Homie. The photo itself isn't kept."}</span>
         </span>
       </button>
       <input
