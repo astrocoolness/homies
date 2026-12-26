@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { ImagePlus, Sparkles, X } from "lucide-react";
+import { BadgeCheck, ImagePlus, Link2, Sparkles, X } from "lucide-react";
 import { bioOf, isBuiltin, nameOf } from "@/game/content";
+import { FLYSPACE_URL } from "@/game/friends";
 import { inventHomie } from "@/game/invent";
 import { idsOf } from "@/game/logic";
 import { readKeeperId } from "@/game/keeper";
 import { mintHomie } from "@/game/mint";
+import { personaInfo, personaOf, type PersonaId } from "@/game/personas";
+import { REFERENCE_PX, fitFile, fitImage } from "@/game/photo";
 import { DESCRIPTORS } from "@/game/sheet";
+import { PersonaPicker } from "./PersonaPicker";
 import { useHomies } from "@/game/store";
-import type { CustomProfile, Stage } from "@/game/types";
+import type { Clock, CustomProfile, HomieId, Stage } from "@/game/types";
 import { STAGES } from "@/game/types";
 
 const STAGE_WORD: Record<Stage, string> = {
@@ -22,28 +26,10 @@ function cx(...parts: Array<string | false | undefined>) {
   return parts.filter(Boolean).join(" ");
 }
 
-async function fitPhoto(file: File, max: number, quality: number) {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("photo"));
-    reader.readAsDataURL(file);
-  });
-  const img = new Image();
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error("photo"));
-    img.src = dataUrl;
-  });
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return dataUrl;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", quality);
-}
+const CLOCKS: { id: Clock; label: string; line: string }[] = [
+  { id: "cozy", label: "Real days", line: "Their day is your day. Check in a couple of times." },
+  { id: "fast", label: "Fast days", line: "A day takes 24 minutes. Best if you stick around." },
+];
 
 export function SettingsSheet({
   creating,
@@ -59,11 +45,14 @@ export function SettingsSheet({
   const save = useHomies((s) => s.save);
   const release = useHomies((s) => s.release);
   const adopt = useHomies((s) => s.adopt);
-  const useShelf = useHomies((s) => s.useShelf);
+  const openShelf = useHomies((s) => s.useShelf);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [shelf, setShelf] = useState("");
   const [paste, setPaste] = useState("");
   const [shelfNote, setShelfNote] = useState<string | null>(null);
+  const chooseClock = useHomies((s) => s.chooseClock);
+  const reset = useHomies((s) => s.reset);
+  const [armed, setArmed] = useState(false);
   const made = idsOf(save).filter((id) => id.startsWith("c")).length;
 
   useEffect(() => {
@@ -101,12 +90,32 @@ export function SettingsSheet({
             type="button"
             onClick={onCreate}
             disabled={made >= 4}
-            className="min-h-12 w-full rounded-2xl bg-tomato font-display text-lg text-paper disabled:opacity-50"
+            className="min-h-12 w-full rounded-2xl bg-tomato-deep font-display text-lg text-paper disabled:opacity-50"
           >
             {made >= 4 ? "The house is full" : "Make a Homie"}
           </button>
-          <p className="mt-2 text-sm text-ink-soft">
-            The house starts with two Homies, picked from a few hundred. A photo makes a custom one — up to four — and those stay on your shelf. Or hit Surprise me for a random one.
+          <fieldset className="mt-4 rounded-2xl bg-paper p-3">
+            <legend className="float-left mb-2 font-display text-lg text-ink">How time passes</legend>
+            <div className="clear-both grid grid-cols-2 gap-2">
+              {CLOCKS.map((clock) => {
+                const on = save.clock === clock.id;
+                return (
+                  <button
+                    key={clock.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => chooseClock(clock.id)}
+                    className={cx("min-h-20 rounded-2xl px-3 py-2 text-left", on ? "bg-sage-soft ring-2 ring-sage" : "bg-cream")}
+                  >
+                    <span className="block font-display text-ink">{clock.label}</span>
+                    <span className="mt-0.5 block text-sm leading-snug text-ink-soft">{clock.line}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <p className="mt-4 text-sm text-ink-soft">
+            The house starts with two Homies, picked from a few hundred. There's room for four more: draw one from a photo, or hit Surprise me.
           </p>
           <ul className="mt-4 space-y-2">
             {idsOf(save).map((id) => {
@@ -115,6 +124,8 @@ export function SettingsSheet({
                 <li key={id} className="rounded-2xl bg-paper px-3 py-3">
                   <p className="font-display text-lg text-ink">{nameOf(id)}</p>
                   <p className="text-sm text-pretty text-ink-soft">{bioOf(id)}</p>
+                  {homie.profile && homie.friend?.status !== "claimed" && <PersonaRow id={id} />}
+                  {id.startsWith("c") && <FriendRow id={id} />}
                   {!isBuiltin(id) && idsOf(save).length > 1 && (
                     <button
                       type="button"
@@ -137,7 +148,7 @@ export function SettingsSheet({
           <div className="mt-4 rounded-2xl bg-paper px-3 py-3">
             <p className="font-display text-lg text-ink">Shelf</p>
             <p className="text-sm text-pretty text-ink-soft">
-              Custom Homies, portraits, and saved films are kept for this phone. Paste the code on another phone to open the same shelf.
+              Everyone here, with their photos and stories, is kept under this code. Paste it on another phone to open the same house. It works like a password, so only share it with yourself.
             </p>
             <p className="mt-2 break-all font-mono text-xs text-ink">{shelf}</p>
             <div className="mt-2 flex gap-2">
@@ -170,9 +181,9 @@ export function SettingsSheet({
             />
             <button
               type="button"
-              className="mt-2 min-h-11 w-full rounded-2xl bg-tomato font-display text-lg text-paper"
+              className="mt-2 min-h-11 w-full rounded-2xl bg-tomato-deep font-display text-lg text-paper"
               onClick={() => {
-                void useShelf(paste).then((result) => {
+                void openShelf(paste).then((result) => {
                   if (!result.ok) {
                     setShelfNote(result.error);
                     return;
@@ -187,8 +198,119 @@ export function SettingsSheet({
             </button>
             {shelfNote ? <p className="mt-2 text-sm text-ink-soft">{shelfNote}</p> : null}
           </div>
+          <div className="mt-6 pb-4">
+            {armed ? (
+              <div className="rounded-2xl bg-paper p-3">
+                <p className="text-pretty text-ink">
+                  This lets all {idsOf(save).length} Homies go, with their photos and stories, on this phone and on the shelf. It can't be undone.
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => setArmed(false)} className="min-h-12 rounded-2xl bg-cream font-display text-ink">
+                    Keep them
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      reset();
+                      onClose();
+                    }}
+                    className="min-h-12 rounded-2xl bg-tomato-deep font-display text-paper"
+                  >
+                    Let everyone go
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setArmed(true)} className="min-h-11 text-sm text-ink-soft underline decoration-line underline-offset-4">
+                Start over with new Homies
+              </button>
+            )}
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function PersonaRow({ id }: { id: HomieId }) {
+  const homie = useHomies((s) => s.save.homies[id]);
+  const setPersona = useHomies((s) => s.setPersona);
+  const [open, setOpen] = useState(false);
+  const now = personaOf(id, homie);
+  const info = personaInfo(now);
+  return (
+    <>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 min-h-11 text-left text-sm text-ink">
+        <span className="font-display">{info?.label ?? "What kind of person?"}</span>
+        {info && <span className="text-ink-soft"> · {info.line}</span>}
+      </button>
+      {open && (
+        <PersonaPicker
+          value={now}
+          title={`What kind of person ${nameOf(id)} is`}
+          onPick={(persona) => {
+            setPersona(id, persona);
+            setOpen(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function FriendRow({ id }: { id: HomieId }) {
+  const homie = useHomies((s) => s.save.homies[id]);
+  const invite = useHomies((s) => s.invite);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const name = nameOf(id);
+  const tie = homie?.friend;
+
+  if (tie?.status === "claimed") {
+    return (
+      <p className="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-ink">
+        <BadgeCheck className="size-4 text-sage" aria-hidden />
+        {name} runs this one themself.
+        {tie.flyspace && (
+          <a href={`${FLYSPACE_URL}/${encodeURIComponent(tie.flyspace)}`} target="_blank" rel="noreferrer" className="text-sage underline underline-offset-4">
+            @{tie.flyspace} on FlySpace{tie.verified ? "" : " (not checked)"}
+          </a>
+        )}
+      </p>
+    );
+  }
+
+  async function send() {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    const made = await invite(id);
+    setBusy(false);
+    if (!made.ok) {
+      setNote(made.error);
+      return;
+    }
+    setUrl(made.url);
+    if (navigator.share) {
+      await navigator.share({ title: `${name}, this is you`, text: "I made you a Homie. Open this to make it yours.", url: made.url }).catch(() => undefined);
+    } else {
+      await navigator.clipboard?.writeText(made.url).then(
+        () => setNote("Link copied. Send it to them."),
+        () => setNote("Copy the link below and send it to them."),
+      );
+    }
+  }
+
+  return (
+    <div className="mt-2">
+      <button type="button" onClick={() => void send()} disabled={busy} className="flex min-h-11 items-center gap-2 font-display text-sm text-ink disabled:opacity-60">
+        <Link2 className="size-4 text-tomato" aria-hidden />
+        {busy ? "Making their link..." : tie ? `Send ${name} a new link` : "A real person? Send them their Homie"}
+      </button>
+      {tie && !url && <p className="text-sm text-ink-soft">Waiting for {name} to open theirs. A new link replaces the old one.</p>}
+      {url && <input readOnly value={url} aria-label={`${name}'s link`} onFocus={(event) => event.target.select()} className="mt-1 min-h-11 w-full rounded-xl bg-cream px-2 font-mono text-xs text-ink" />}
+      {note && <p className="mt-1 text-pretty text-sm text-ink-soft">{note}</p>}
     </div>
   );
 }
@@ -211,6 +333,7 @@ function Maker({
   const [days, setDays] = useState("");
   const [habit, setHabit] = useState("");
   const [stage, setStage] = useState<Stage>("adult");
+  const [persona, setPersona] = useState<PersonaId>();
   const [photo, setPhoto] = useState<string | null>(null);
   // Upload/photo, Surprise Me, and Make Homie each own their busy state.
   // Sharing one flag made the photo flow light up "Inventing..." (and vice
@@ -237,7 +360,7 @@ function Maker({
     }
     setPhotoBusy(true);
     try {
-      const fitted = await fitPhoto(file, 768, 0.82);
+      const fitted = await fitFile(file, REFERENCE_PX, 0.88);
       setPhoto(fitted);
       setError(null);
     } catch {
@@ -258,7 +381,7 @@ function Maker({
         setSurpriseBusy(false);
         return;
       }
-      const portrait = await fitPhotoData(result.profile.portrait);
+      const portrait = await fitImage(result.profile.portrait, 512, 0.8);
       onDone({ ...result.profile, portrait }, result.stage);
     } catch (err) {
       const message = err instanceof Error ? err.message : "That didn't work. Try once more.";
@@ -277,14 +400,14 @@ function Maker({
     setError(null);
     try {
       const result = await mintHomie({
-        data: { name, descriptors: picked, home, days, habit, stage, neighbors, imageDataUrl: photo },
+        data: { name, descriptors: picked, home, days, habit, stage, neighbors, persona, imageDataUrl: photo },
       });
       if (!result.ok) {
         setError(result.error);
         setMakeBusy(false);
         return;
       }
-      const portrait = await fitPhotoData(result.profile.portrait);
+      const portrait = await fitImage(result.profile.portrait, 512, 0.8);
       onDone({ ...result.profile, portrait }, stage);
     } catch (err) {
       const message = err instanceof Error ? err.message : "That didn't work. Try once more.";
@@ -308,7 +431,7 @@ function Maker({
         <Sparkles className="size-4 text-tomato" />
         {surpriseBusy ? "Inventing..." : "Surprise me"}
       </button>
-      <p className="mt-1 text-center text-sm text-ink-soft">A random character, SillyTavern style.</p>
+      <p className="mt-1 text-center text-sm text-ink-soft">Someone new, with a job you didn't know was a job.</p>
 
       <label className="mt-4 block font-display text-sm text-ink" htmlFor="homie-name">
         Name
@@ -343,6 +466,8 @@ function Maker({
           );
         })}
       </div>
+
+      <PersonaPicker value={persona} onPick={setPersona} title="What kind of person" note="This decides what happens to them." />
 
       <Field id="homie-home" label="Where they live" value={home} onChange={setHome} placeholder="A little house with a loud cat" />
       <Field id="homie-days" label="How they spend the day" value={days} onChange={setDays} placeholder="Drives a taxi and dodges mornings" />
@@ -382,7 +507,7 @@ function Maker({
         )}
         <span>
           <span className="block font-display text-ink">{photoBusy ? "Reading photo..." : photo ? "Change photo" : "Upload a photo"}</span>
-          <span className="block text-sm text-ink-soft">We'll draw them as a Homie, still them.</span>
+          <span className="block text-sm text-ink-soft">We'll draw them as a Homie. The photo itself isn't kept.</span>
         </span>
       </button>
       <input
@@ -396,12 +521,12 @@ function Maker({
         }}
       />
 
-      {error && <p className="mt-3 text-pretty text-sm text-tomato">{error}</p>}
+      {error && <p className="mt-3 text-pretty text-sm text-tomato-deep">{error}</p>}
       <button
         type="button"
         onClick={() => void make()}
         disabled={busy || full}
-        className="mt-4 min-h-14 w-full rounded-2xl bg-tomato font-display text-xl text-paper disabled:opacity-50"
+        className="mt-4 min-h-14 w-full rounded-2xl bg-tomato-deep font-display text-xl text-paper disabled:opacity-50"
       >
         {makeBusy ? "Drawing them..." : full ? "The house is full" : "Make Homie"}
       </button>
@@ -435,22 +560,4 @@ function Field({
       />
     </label>
   );
-}
-
-async function fitPhotoData(dataUrl: string) {
-  const img = new Image();
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error("portrait"));
-    img.src = dataUrl;
-  });
-  const max = 512;
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return dataUrl;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.72);
 }

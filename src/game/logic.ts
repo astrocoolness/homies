@@ -28,10 +28,12 @@ import {
 } from "./content";
 import { isCatalogId, originalStylePortrait, rollStarters } from "./cast";
 import { coerceStoredProfile } from "./sheet";
-import type { Action, BuiltinId, CustomProfile, HomieId, HomieState, LogKind, Recap, Save, Sound, Stage, Stats, Traits } from "./types";
+import { freshSituations } from "./situations/engine";
+import type { Situations } from "./situations/types";
+import type { Action, Clock, CustomProfile, FriendTie, HomieId, HomieState, LogKind, Recap, Save, Sound, Stage, Stats, Traits } from "./types";
 import { HOMIE_IDS, SAVE_VERSION, STAGES } from "./types";
 
-export const MS_PER_GAME_MINUTE = 1000;
+export const MS_PER_MINUTE: Record<Clock, number> = { cozy: 60_000, fast: 1000 };
 export const DAY = 24 * 60;
 export const START_MINUTE = 8 * 60;
 
@@ -44,6 +46,9 @@ export const STAGE_AT: { stage: Stage; hours: number }[] = [
 ];
 
 const KEY = "homies.save.v1";
+const TOUCHED_KEY = "homies.touched";
+/** They can feel awful. They can't run out. */
+const HEALTH_FLOOR = 20;
 
 export function clamp(n: number, a = 0, b = 100) {
   if (!Number.isFinite(n)) return a;
@@ -149,7 +154,61 @@ function blank(id: HomieId): HomieState {
   };
 }
 
-export function freshSave(now: number): Save {
+export function localMinute(now: number) {
+  const d = new Date(now);
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+function startMinute(clock: Clock, now: number) {
+  return clock === "cozy" ? localMinute(now) : START_MINUTE;
+}
+
+/** Nobody has hatched, so no time has passed: start the clock here. */
+export function rewind(save: Save, now: number): Save {
+  const gameMinute = startMinute(save.clock, now);
+  return { ...save, gameMinute, originMs: now - gameMinute * MS_PER_MINUTE[save.clock] };
+}
+
+/** Move the whole story along the timeline without anyone getting older. */
+function shift(save: Save, delta: number, now: number): Save {
+  const next = structuredClone(save);
+  next.gameMinute += delta;
+  for (const h of Object.values(next.homies)) {
+    if (h.hatchedAt != null) h.hatchedAt += delta;
+    if (h.wakeAt != null) h.wakeAt += delta;
+    h.lastViewed += delta;
+  }
+  for (const row of [...next.log, ...next.milestones, ...next.situations.facts]) row.at += delta;
+  next.originMs = now - next.gameMinute * MS_PER_MINUTE[next.clock];
+  return next;
+}
+
+/** On the cozy clock their 8 AM is your 8 AM, after travel and clock changes too. */
+export function align(save: Save, now: number): Save {
+  if (save.clock !== "cozy") return save;
+  const tod = ((save.gameMinute % DAY) + DAY) % DAY;
+  let delta = localMinute(now) - tod;
+  if (delta > DAY / 2) delta -= DAY;
+  if (delta <= -DAY / 2) delta += DAY;
+  return Math.abs(delta) > 5 ? shift(save, delta, now) : save;
+}
+
+export function setClock(save: Save, clock: Clock, now: number): Save {
+  if (save.clock === clock) return save;
+  const next: Save = {
+    ...save,
+    clock,
+    originMs: now - save.gameMinute * MS_PER_MINUTE[clock],
+    situations: {
+      ...save.situations,
+      nextMs: Math.min(save.situations.nextMs, now + 60_000),
+      pending: save.situations.pending && { ...save.situations.pending, startedMs: now },
+    },
+  };
+  return anyHatched(next) ? align(next, now) : rewind(next, now);
+}
+
+export function freshSave(now: number, clock: Clock = "cozy"): Save {
   const order: HomieId[] = [];
   const homies: Save["homies"] = {};
   for (const starter of rollStarters()) {
@@ -161,22 +220,45 @@ export function freshSave(now: number): Save {
   }
   return {
     version: SAVE_VERSION,
-    originMs: now - START_MINUTE * MS_PER_GAME_MINUTE,
+    originMs: now - startMinute(clock, now) * MS_PER_MINUTE[clock],
     lastWallMs: now,
-    gameMinute: START_MINUTE,
+    gameMinute: startMinute(clock, now),
     activeId: order[0] ?? "tony",
     muted: false,
     order,
     homies,
     log: [],
     milestones: [],
+    clock,
+    touchedAt: 0,
+    released: [],
+    situations: freshSituations(),
   };
 }
+
+function situationsFrom(raw: unknown, homies: Save["homies"]): Situations {
+  const blank = freshSituations();
+  if (!raw || typeof raw !== "object") return blank;
+  const r = raw as Partial<Situations>;
+  return {
+    pending: r.pending && homies[r.pending.homieId] && Array.isArray(r.pending.path) ? r.pending : null,
+    seen: Array.isArray(r.seen) ? r.seen.filter((key) => typeof key === "string").slice(-2400) : [],
+    facts: Array.isArray(r.facts) ? r.facts.filter((f) => f && homies[f.homieId]) : [],
+    nextMs: typeof r.nextMs === "number" ? r.nextMs : 0,
+    told: typeof r.told === "number" ? r.told : 0,
+  };
+}
+
+/** A save from a newer version of the app. Reading it would lose things. */
+export class NewerSave extends Error {}
 
 export function normalizeSave(raw: unknown, now: number): Save {
   if (!raw || typeof raw !== "object") return freshSave(now);
   const r = raw as Partial<Save>;
-  if ((r.version !== 1 && r.version !== SAVE_VERSION && r.version !== 3) || !r.homies) return freshSave(now);
+  if (typeof r.version === "number" && r.version > SAVE_VERSION) throw new NewerSave();
+  if (!r.version || !r.homies) return freshSave(now);
+  // Saves from before the toggle keep the speed they were raised on.
+  const clock: Clock = r.clock === "cozy" || r.clock === "fast" ? r.clock : "fast";
   const homies: Save["homies"] = {};
   for (const id of HOMIE_IDS) {
     const incoming = r.homies[id];
@@ -227,7 +309,7 @@ export function normalizeSave(raw: unknown, now: number): Save {
   const activeOk = !!r.activeId && !!homies[r.activeId];
   return {
     version: SAVE_VERSION,
-    originMs: typeof r.originMs === "number" ? r.originMs : now - START_MINUTE * MS_PER_GAME_MINUTE,
+    originMs: typeof r.originMs === "number" ? r.originMs : now - START_MINUTE * MS_PER_MINUTE[clock],
     lastWallMs: now,
     gameMinute: typeof r.gameMinute === "number" ? r.gameMinute : START_MINUTE,
     activeId: activeOk ? r.activeId! : order[0],
@@ -236,38 +318,67 @@ export function normalizeSave(raw: unknown, now: number): Save {
     homies,
     log: Array.isArray(r.log) ? r.log.filter((entry) => entry && homies[entry.homieId]).slice(-200) : [],
     milestones: Array.isArray(r.milestones) ? r.milestones.filter((mark) => mark && homies[mark.homieId]) : [],
+    clock,
+    touchedAt: typeof r.touchedAt === "number" ? r.touchedAt : 0,
+    released: Array.isArray(r.released) ? r.released.filter((id) => typeof id === "string").slice(-60) : [],
+    situations: situationsFrom(r.situations, homies),
   };
 }
 
 export function loadSave(now: number): Save {
+  for (const key of [KEY, `${KEY}.bak`]) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      return normalizeSave(JSON.parse(raw) as unknown, now);
+    } catch (err) {
+      if (err instanceof NewerSave) throw err;
+    }
+  }
+  return freshSave(now);
+}
+
+/** Once per visit, before anything is written. */
+export function backUp() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return freshSave(now);
-    return normalizeSave(JSON.parse(raw) as unknown, now);
+    if (raw) localStorage.setItem(`${KEY}.bak`, raw);
   } catch {
-    try {
-      const bak = localStorage.getItem(`${KEY}.bak`);
-      if (bak) return normalizeSave(JSON.parse(bak) as unknown, now);
-    } catch {
-      /* fall through */
-    }
-    return freshSave(now);
+    /* no room for a spare */
   }
 }
 
-export function persistSave(save: Save) {
+/** When another tab last did something. */
+export function touchedElsewhere(): number {
   try {
-    const prev = localStorage.getItem(KEY);
-    if (prev) localStorage.setItem(`${KEY}.bak`, prev);
-    localStorage.setItem(KEY, JSON.stringify(save));
+    return Number(localStorage.getItem(TOUCHED_KEY)) || 0;
   } catch {
-    /* private mode / quota */
+    return 0;
+  }
+}
+
+export function persistSave(save: Save): boolean {
+  const write = () => {
+    localStorage.setItem(KEY, JSON.stringify(save));
+    localStorage.setItem(TOUCHED_KEY, String(save.touchedAt));
+  };
+  try {
+    write();
+    return true;
+  } catch {
+    try {
+      localStorage.removeItem(`${KEY}.bak`);
+      write();
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
 function pushLog(save: Save, homieId: HomieId, text: string, kind: LogKind) {
   save.log.push({
-    id: `${save.gameMinute}-${homieId}-${save.log.length}`,
+    id: `${save.gameMinute}-${homieId}-${Math.random().toString(36).slice(2, 8)}`,
     homieId,
     at: save.gameMinute,
     text,
@@ -324,15 +435,34 @@ function rates(id: HomieId, stage: Stage, sleeping: boolean, working: boolean): 
   return base;
 }
 
-function decayMinute(h: HomieState, id: HomieId, working: boolean) {
+export function note(save: Save, homieId: HomieId, text: string): Save {
+  const next = { ...save, log: [...save.log] };
+  pushLog(next, homieId, text, "life");
+  return next;
+}
+
+/** How much slower each need drops when an hour is a real hour. */
+const COZY: Stats = { hunger: 0.3, rest: 0.6, happiness: 1, cleanliness: 0.3, energy: 0.25, affection: 0.7, health: 1, fun: 0.3 };
+
+function decayMinute(h: HomieState, id: HomieId, working: boolean, clock: Clock) {
   const per = rates(id, h.stage, h.sleeping, working);
+  if (clock === "cozy") {
+    for (const key of Object.keys(per) as (keyof Stats)[]) if (per[key] < 0) per[key] *= COZY[key];
+  }
   (Object.keys(per) as (keyof Stats)[]).forEach((key) => {
     if (key === "happiness" || key === "health") return;
     h.stats[key] = clamp(h.stats[key] + per[key] / 60);
   });
   const comfort =
     (h.stats.hunger + h.stats.rest + h.stats.cleanliness + h.stats.energy + h.stats.fun + h.stats.affection) / 6;
-  h.stats.happiness = clamp(h.stats.happiness + ((comfort - h.stats.happiness) * 0.2) / 60);
+  if (clock === "cozy") {
+    // Half a point an hour back toward the middle, faster downhill when something is wrong.
+    const low = h.stats.hunger < 20 || h.stats.affection < 20 || h.sick;
+    const pull = low ? -1.5 : clamp(50 - h.stats.happiness, -0.5, 0.5);
+    h.stats.happiness = clamp(h.stats.happiness + pull / 60);
+  } else {
+    h.stats.happiness = clamp(h.stats.happiness + ((comfort - h.stats.happiness) * 0.2) / 60);
+  }
   let healthHour = 0;
   if (h.stats.hunger < 18) healthHour -= 3.2;
   if (h.stats.rest < 15) healthHour -= 2.4;
@@ -342,7 +472,7 @@ function decayMinute(h: HomieState, id: HomieId, working: boolean) {
   if (h.traits.diet < 30) healthHour -= 0.55;
   if (h.traits.diet > 76) healthHour += 0.3;
   if (h.sleeping) healthHour += 0.6;
-  h.stats.health = clamp(h.stats.health + healthHour / 60);
+  h.stats.health = clamp(h.stats.health + healthHour / 60, HEALTH_FLOOR);
   if (!h.sleeping && working) h.traits.grit = clamp(h.traits.grit + 0.35 / 60);
   if (h.stats.affection < 26) h.traits.bond = clamp(h.traits.bond - 0.65 / 60);
   else if (h.stats.affection > 72 && h.stats.happiness > 62) h.traits.bond = clamp(h.traits.bond + 0.22 / 60);
@@ -479,7 +609,7 @@ function tick(save: Save) {
     if (h.sleeping && h.wakeAt != null && !isNight(id, c.hour) && h.stats.rest > 92 && h.stats.energy > 88) {
       h.wakeAt = save.gameMinute;
     }
-    decayMinute(h, id, working);
+    decayMinute(h, id, working, save.clock);
     if (h.sleeping && h.wakeAt != null && save.gameMinute >= h.wakeAt) wakeNatural(save, id);
     if (!h.sleeping && c.tod === scheduleOf(id).bed * 60) putToSleep(save, id, "schedule");
     if (!h.sleeping && h.stats.rest < 8) putToSleep(save, id, "collapse");
@@ -499,7 +629,7 @@ function weather(save: Save, days: number) {
     h.stats.energy = Math.min(h.stats.energy, 40);
     h.stats.rest = 42;
     h.stats.affection = clamp(h.stats.affection - Math.min(30, 5 * days));
-    h.stats.health = clamp(Math.max(18, h.stats.health - Math.min(36, 3 * days)));
+    h.stats.health = clamp(Math.min(38, h.stats.health - Math.min(36, 3 * days)), HEALTH_FLOOR);
     h.traits.bond = clamp(h.traits.bond - Math.min(24, 4 * days));
     h.sleeping = false;
     h.wakeAt = null;
@@ -526,7 +656,7 @@ export function simulate(save: Save, targetMinute: number): Save {
 }
 
 export function targetMinute(save: Save, now = Date.now()) {
-  return Math.floor((now - save.originMs) / MS_PER_GAME_MINUTE);
+  return Math.floor((now - save.originMs) / MS_PER_MINUTE[save.clock]);
 }
 
 export type ActionResult = {
@@ -548,6 +678,8 @@ export function applyAction(save: Save, id: HomieId, action: Action, foodId?: st
   const name = nameOf(id);
   const asleep = h.sleeping;
   const k = asleep ? 0.55 : 1;
+  // A real day is long, so one plate shouldn't cover it.
+  const plate = next.clock === "cozy" ? 0.6 : 1;
 
   if (action === "wake") {
     if (!h.sleeping) return { save: next, toast: `${name} is already up.`, speech: null, sound: "no" };
@@ -591,21 +723,21 @@ export function applyAction(save: Save, id: HomieId, action: Action, foodId?: st
     const food = list.find((f) => f.id === foodId) ?? list[0];
     const kind = food.kind;
     if (kind === "meal") {
-      h.stats.hunger = clamp(h.stats.hunger + scale(36, k));
+      h.stats.hunger = clamp(h.stats.hunger + scale(36 * plate, k));
       h.stats.happiness = clamp(h.stats.happiness + scale(8, k));
       h.stats.energy = clamp(h.stats.energy + scale(5, k));
       h.stats.cleanliness = clamp(h.stats.cleanliness - 2);
       h.traits.diet = clamp(h.traits.diet + 3);
       h.traits.bond = clamp(h.traits.bond + 1);
     } else if (kind === "fav") {
-      h.stats.hunger = clamp(h.stats.hunger + scale(32, k));
+      h.stats.hunger = clamp(h.stats.hunger + scale(32 * plate, k));
       h.stats.happiness = clamp(h.stats.happiness + scale(18, k));
       h.stats.affection = clamp(h.stats.affection + scale(10, k));
       h.stats.fun = clamp(h.stats.fun + scale(4, k));
       h.traits.diet = clamp(h.traits.diet + 1);
       h.traits.bond = clamp(h.traits.bond + 3);
     } else {
-      h.stats.hunger = clamp(h.stats.hunger + scale(28, k));
+      h.stats.hunger = clamp(h.stats.hunger + scale(28 * plate, k));
       h.stats.happiness = clamp(h.stats.happiness + scale(11, k));
       h.stats.fun = clamp(h.stats.fun + scale(7, k));
       h.stats.energy = clamp(h.stats.energy - 3);
@@ -661,13 +793,10 @@ export function applyAction(save: Save, id: HomieId, action: Action, foodId?: st
 export function hatchHomie(save: Save, id: HomieId, nowMs: number): Save {
   bindProfiles(save.homies);
   if (!save.homies[id] || save.homies[id].hatchedAt != null) return save;
-  const next = structuredClone(save);
-  if (!anyHatched(save)) {
-    next.gameMinute = START_MINUTE;
-    next.originMs = nowMs - START_MINUTE * MS_PER_GAME_MINUTE;
-  }
+  const next = structuredClone(anyHatched(save) ? save : rewind(save, nowMs));
   const h = next.homies[id];
   h.hatchedAt = next.gameMinute;
+  h.bornMs = nowMs;
   h.lastViewed = next.gameMinute;
   h.stage = "baby";
   h.sleeping = false;
@@ -733,91 +862,146 @@ function traitsFrom(descriptors: string[]): Traits {
   };
 }
 
-export function adoptHomie(save: Save, profile: CustomProfile, stage: Stage): Save {
-  const next = structuredClone(save);
+export const MAX_CUSTOM = 4;
+
+export function customCount(save: Save) {
+  return Object.keys(save.homies).filter((id) => id.startsWith("c")).length;
+}
+
+/** `profile` is the sheet as written, before any starting-age offset. */
+function moveIn(save: Save, id: HomieId, profile: CustomProfile, stage: Stage, nowMs: number): Save {
+  const next = structuredClone(anyHatched(save) ? save : rewind(save, nowMs));
   const offset = STAGE_AT.find((row) => row.stage === stage)?.hours ?? 0;
-  const id = `c${Math.random().toString(36).slice(2, 8)}`;
-  const shaped = structuredClone(profile);
-  shaped.milestones = shaped.milestones.map((mark) => ({ ...mark, minHours: mark.minHours + offset }));
   const homie = blank("tony");
-  homie.traits = traitsFrom(shaped.descriptors);
-  homie.stats = {
-    hunger: 62,
-    rest: 78,
-    happiness: 74,
-    cleanliness: 90,
-    energy: 76,
-    affection: 64,
-    health: 94,
-    fun: 68,
-  };
+  homie.traits = traitsFrom(profile.descriptors);
+  homie.stats = { hunger: 62, rest: 78, happiness: 74, cleanliness: 90, energy: 76, affection: 64, health: 94, fun: 68 };
   homie.stage = stage;
   homie.stageOffsetHours = offset;
-  homie.profile = shaped;
+  homie.profile = structuredClone(profile);
   homie.hatchedAt = next.gameMinute;
   homie.lastViewed = next.gameMinute;
-  homie.sleeping = false;
-  homie.wakeAt = null;
-  homie.sick = false;
-  homie.noted = {};
+  homie.bornMs = nowMs;
   next.homies[id] = homie;
-  next.order = [...HOMIE_IDS.filter((item) => next.homies[item]), ...next.order.filter((item) => !isBuiltin(item) && item !== id), id];
+  next.order = [...next.order.filter((item) => item !== id), id];
+  next.released = next.released.filter((item) => item !== id);
   bindProfiles(next.homies);
-  const title = shaped.hatch;
-  pushLog(next, id, title, "milestone");
-  next.milestones.push({ id: `${id}-hatch`, homieId: id, at: next.gameMinute, title });
-  next.activeId = id;
+  pushLog(next, id, profile.hatch, "milestone");
+  next.milestones.push({ id: `${id}-hatch`, homieId: id, at: next.gameMinute, title: profile.hatch });
   return next;
+}
+
+export function adoptHomie(save: Save, profile: CustomProfile, stage: Stage, nowMs = Date.now()): Save {
+  const offset = STAGE_AT.find((row) => row.stage === stage)?.hours ?? 0;
+  const id = `c${Math.random().toString(36).slice(2, 12).padEnd(8, "0")}`;
+  const shaped = { ...profile, milestones: profile.milestones.map((mark) => ({ ...mark, minHours: mark.minHours + offset })) };
+  return { ...moveIn(save, id, shaped, stage, nowMs), activeId: id };
 }
 
 export function releaseHomie(save: Save, id: HomieId): Save {
   if (isBuiltin(id) || !save.homies[id]) return save;
   if (Object.keys(save.homies).length < 2) return save;
   const next = structuredClone(save);
-  delete next.homies[id];
-  next.order = next.order.filter((item) => item !== id);
-  next.log = next.log.filter((entry) => entry.homieId !== id);
-  next.milestones = next.milestones.filter((mark) => mark.homieId !== id);
-  if (next.activeId === id) next.activeId = next.order.find((item) => next.homies[item]) ?? Object.keys(next.homies)[0];
+  dropFrom(next, id);
   bindProfiles(next.homies);
   return next;
 }
 
-export function restoreHomie(save: Save, id: string, profile: CustomProfile, stage: Stage): Save {
-  if (!/^c[a-z0-9]{4,16}$/.test(id) || isBuiltin(id) || save.homies[id]) return save;
-  const made = Object.keys(save.homies).filter((item) => item.startsWith("c")).length;
-  if (made >= 4) return save;
-  const coerced = coerceStoredProfile(profile);
-  if (!coerced) return save;
-  const next = structuredClone(save);
-  const offset = STAGE_AT.find((row) => row.stage === stage)?.hours ?? 0;
-  const shaped = structuredClone(coerced);
-  shaped.milestones = shaped.milestones.map((mark) => ({ ...mark, minHours: mark.minHours + offset }));
-  const homie = blank("tony");
-  homie.traits = traitsFrom(shaped.descriptors);
-  homie.stats = {
-    hunger: 62,
-    rest: 78,
-    happiness: 74,
-    cleanliness: 90,
-    energy: 76,
-    affection: 64,
-    health: 94,
-    fun: 68,
-  };
-  homie.stage = STAGES.includes(stage) ? stage : "adult";
-  homie.stageOffsetHours = offset;
-  homie.profile = shaped;
-  homie.hatchedAt = next.gameMinute;
-  homie.lastViewed = next.gameMinute;
-  next.homies[id] = homie;
-  const customs = next.order.filter((item) => !isBuiltin(item) && item !== id);
-  next.order = [...HOMIE_IDS.filter((item) => next.homies[item]), ...customs, id];
-  bindProfiles(next.homies);
-  const title = shaped.hatch;
-  pushLog(next, id, title, "milestone");
-  next.milestones.push({ id: `${id}-back`, homieId: id, at: next.gameMinute, title });
-  return next;
+function dropFrom(next: Save, id: HomieId) {
+  delete next.homies[id];
+  next.order = next.order.filter((item) => item !== id);
+  next.log = next.log.filter((entry) => entry.homieId !== id);
+  next.milestones = next.milestones.filter((mark) => mark.homieId !== id);
+  next.situations.facts = next.situations.facts.filter((f) => f.homieId !== id);
+  next.situations.seen = next.situations.seen.filter((key) => !key.startsWith(`${id}:`));
+  if (next.situations.pending?.homieId === id) next.situations.pending = null;
+  next.released = [...next.released.filter((item) => item !== id), id].slice(-60);
+  if (next.activeId === id) next.activeId = next.order.find((item) => next.homies[item]) ?? Object.keys(next.homies)[0]!;
+}
+
+/** What goes to the cloud. Portraits are files of their own, so they stay out of it. */
+export function forCloud(save: Save): Save {
+  const homies: Save["homies"] = {};
+  for (const [id, h] of Object.entries(save.homies)) {
+    homies[id] = h.profile && id.startsWith("c") ? { ...h, profile: { ...h.profile, portrait: "" } } : h;
+  }
+  return { ...save, homies, log: save.log.slice(-80) };
+}
+
+export type CloudView = {
+  save: { state: unknown; touchedAt: number } | null;
+  homies: { id: string; profile: CustomProfile; friend: FriendTie | null }[];
+  removed: string[];
+};
+
+/**
+ * Two devices, one house. The save touched last wins, and anyone who only
+ * lives in the other one moves in too. `prefer` is for opening a shelf by
+ * code, where the shelf is what was asked for.
+ */
+export function mergeCloud(local: Save, cloud: CloudView, now: number, prefer: "newest" | "cloud" = "newest"): { save: Save; arrived: string[]; left: string[] } {
+  const inCloud = new Map(cloud.homies.map((row) => [row.id, row]));
+  let remote: Save | null = null;
+  if (cloud.save?.state && typeof cloud.save.state === "object") {
+    const state = structuredClone(cloud.save.state) as Save;
+    for (const [id, h] of Object.entries(state.homies ?? {})) {
+      if (h?.profile && !h.profile.portrait) {
+        h.profile.portrait = inCloud.get(id)?.profile.portrait ?? local.homies[id]?.profile?.portrait ?? "";
+      }
+    }
+    remote = normalizeSave(state, now);
+    if (!anyHatched(remote)) remote = null;
+  }
+  const remoteWins = !!remote && (prefer === "cloud" || remote.touchedAt > local.touchedAt || !anyHatched(local));
+  const winner = remoteWins ? remote! : local;
+  const loser = remoteWins ? local : remote;
+  const next = structuredClone(winner);
+  if (remoteWins) next.muted = local.muted;
+  const gone = new Set([...next.released, ...cloud.removed]);
+  const before = new Set(Object.keys(local.homies));
+  const nameIn = (save: Save, id: string) => save.homies[id]?.profile?.name ?? id;
+
+  if (loser) {
+    const delta = next.gameMinute - loser.gameMinute;
+    for (const id of loser.order) {
+      const h = loser.homies[id];
+      if (!h || h.hatchedAt == null || next.homies[id] || gone.has(id)) continue;
+      if (id.startsWith("c") ? customCount(next) >= MAX_CUSTOM : Object.keys(next.homies).length >= 8) continue;
+      const moved = structuredClone(h);
+      moved.hatchedAt = h.hatchedAt + delta;
+      moved.lastViewed += delta;
+      if (moved.wakeAt != null) moved.wakeAt += delta;
+      next.homies[id] = moved;
+      next.order.push(id);
+      next.milestones.push(...loser.milestones.filter((m) => m.homieId === id).map((m) => ({ ...m, at: m.at + delta })));
+      next.situations.facts.push(...loser.situations.facts.filter((f) => f.homieId === id).map((f) => ({ ...f, at: f.at + delta })));
+      next.situations.seen.push(...loser.situations.seen.filter((key) => key.startsWith(`${id}:`)));
+    }
+    for (const id of loser.released) if (!next.homies[id] && !next.released.includes(id)) next.released.push(id);
+  }
+  let result = next;
+  for (const row of cloud.homies) {
+    const h = result.homies[row.id];
+    if (h) {
+      h.friend = row.friend;
+      // Once someone has claimed their Homie, how they describe themself is what counts.
+      if (row.friend?.status === "claimed") h.profile = row.profile;
+    } else if (!gone.has(row.id) && customCount(result) < MAX_CUSTOM) {
+      result = moveIn(result, row.id, row.profile, "adult", now);
+      result.homies[row.id]!.friend = row.friend;
+    }
+  }
+  const left: string[] = [];
+  for (const id of cloud.removed) {
+    if (!result.homies[id]) continue;
+    left.push(nameIn(result, id));
+    if (Object.keys(result.homies).length > 1) dropFrom(result, id);
+    else result = freshSave(now, result.clock);
+  }
+  bindProfiles(result.homies);
+  const arrived = Object.keys(result.homies)
+    .filter((id) => !before.has(id) && result.homies[id]!.hatchedAt != null)
+    .map((id) => nameIn(result, id));
+  return { save: result, arrived, left };
 }
 
 export { KEY as SAVE_KEY };

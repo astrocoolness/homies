@@ -1,3 +1,6 @@
+> The game itself (saves, portraits, friend links) is set up in `BACKEND_SETUP.md`.
+> This page covers only the Clique profile photo page.
+
 # Connecting Clique to Supabase + Cloudflare (free tiers)
 
 The code is already written. Connection = creating the two free accounts/projects

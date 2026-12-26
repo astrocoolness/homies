@@ -1,35 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Film } from "lucide-react";
+import { Camera } from "lucide-react";
 import { portraitSrc, roomOf } from "@/game/content";
-import { pullReel, startReel } from "@/game/reel";
-import { dataUrlToBlob, dropReel, listReels, putReel, type SavedReel } from "@/game/reels";
-import { forgetCloudReel, publishReel } from "@/game/cloud-sync";
+import { MOMENT_CAP, takeMoment } from "@/game/moments";
+import { dropReel, listReels, type SavedReel } from "@/game/reels";
+import { forgetCloudReel } from "@/game/cloud-sync";
 import { useHomies } from "@/game/store";
-
-const CAP = 3;
 
 function cx(...parts: Array<string | false | undefined>) {
   return parts.filter(Boolean).join(" ");
-}
-
-async function filmPortrait(src: string) {
-  if (src.startsWith("data:image/") || src.startsWith("https://")) return src;
-  const res = await fetch(src);
-  if (!res.ok) throw new Error("portrait");
-  const blob = await res.blob();
-  return await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("portrait"));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function mediaToBlob(media: string, mime: string): Promise<Blob> {
-  if (media.startsWith("data:")) return dataUrlToBlob(media);
-  const res = await fetch(media);
-  if (!res.ok) throw new Error("fetch");
-  return await res.blob();
 }
 
 function parseFrames(media: string): string[] {
@@ -50,7 +28,7 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
   const [reels, setReels] = useState<SavedReel[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
-  const [phase, setPhase] = useState<"idle" | "room" | "film">("idle");
+  const [phase, setPhase] = useState<"idle" | "busy">("idle");
   const [error, setError] = useState<string | null>(null);
   const [frameIdx, setFrameIdx] = useState(0);
   const [frames, setFrames] = useState<string[]>([]);
@@ -127,65 +105,22 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
   const sheet = profile;
   const still = portraitSrc(id, homie.stage);
   const room = roomOf(id);
-  const full = reels.length >= CAP;
+  const full = reels.length >= MOMENT_CAP;
 
   async function film() {
-    if (phase !== "idle" || full) return;
+    if (phase !== "idle" || full || !homie) return;
     const mine = token.current;
     setError(null);
-    setPhase("room");
+    setPhase("busy");
     try {
-      const started = await startReel({
-        data: {
-          portrait: await filmPortrait(still),
-          name: sheet.name,
-          setting: `${sheet.homeTitle}. ${sheet.homeLine} Days: ${sheet.job}`,
-        },
-      });
-      if (!started.ok) {
-        if (token.current === mine) {
-          setError(started.error);
-          setPhase("idle");
-        }
-        return;
-      }
-      if (token.current === mine) setPhase("film");
-      for (let i = 0; i < 30; i += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 3000));
-        const pulled = await pullReel({ data: { requestId: started.requestId } });
-        if (!pulled.ok) {
-          if (token.current === mine) {
-            setError(pulled.error);
-            setPhase("idle");
-          }
-          return;
-        }
-        if (pulled.status === "pending") continue;
-        const blob = await mediaToBlob(pulled.media, pulled.mime);
-        const reel: SavedReel = {
-          id: `r${Date.now().toString(36)}`,
-          homieId: id,
-          caption: sheet.homeTitle,
-          at: Date.now(),
-          mime: pulled.mime,
-          blob,
-        };
-        await putReel(reel);
-        void publishReel(reel);
-        if (token.current !== mine) return;
-        const rows = await listReels(id);
-        setReels(rows);
-        setPicked(reel.id);
-        setPhase("idle");
-        return;
-      }
+      const reel = await takeMoment(id, homie, sheet.homeTitle);
       if (token.current !== mine) return;
-      setError("The filming ran long. Try once more.");
-      setPhase("idle");
-    } catch {
-      if (token.current !== mine) return;
-      setError("That didn't work. Try once more.");
-      setPhase("idle");
+      setReels(await listReels(id));
+      setPicked(reel.id);
+    } catch (err) {
+      if (token.current === mine) setError(err instanceof Error ? err.message.slice(0, 160) : "That didn't work. Try once more.");
+    } finally {
+      if (token.current === mine) setPhase("idle");
     }
   }
 
@@ -252,11 +187,6 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
             <img src={still} alt="" className="h-36 w-36 object-contain" />
           </div>
         )}
-        {isStill && featured && (
-          <span className="absolute left-2 top-2 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-medium text-white">
-            Animated still
-          </span>
-        )}
         {dirt > 0.05 && <div className="grime pointer-events-none absolute inset-0" style={{ opacity: dirt }} />}
       </div>
       {reels.length > 1 && (
@@ -286,10 +216,10 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
           type="button"
           onClick={() => void film()}
           disabled={phase !== "idle" || full}
-          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-tomato font-display text-lg text-paper disabled:opacity-50"
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-tomato-deep font-display text-lg text-paper disabled:opacity-50"
         >
-          <Film className="size-4" aria-hidden />
-          {phase === "room" ? "Putting them in the room..." : phase === "film" ? "Filming..." : full ? "Three moments saved" : "Film a 10-second moment"}
+          <Camera className="size-4" aria-hidden />
+          {phase === "busy" ? "Developing..." : full ? "Three photos saved" : "Take a photo at home"}
         </button>
         {featured && (
           <div className="flex justify-between">
@@ -301,9 +231,9 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
             </button>
           </div>
         )}
-        {error && <p className="text-pretty text-sm text-tomato">{error}</p>}
+        {error && <p className="text-pretty text-sm text-tomato-deep">{error}</p>}
         {!featured && !error && phase === "idle" && (
-          <p className="text-sm text-ink-soft">A short loop in their room. It stays on this phone.</p>
+          <p className="text-sm text-ink-soft">A picture of them at home. It's kept with your shelf.</p>
         )}
       </div>
       <style>{`

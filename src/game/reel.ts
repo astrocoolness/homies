@@ -1,9 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
+import { momentPrompt } from "./characters";
+import { MOOD_SHOT, moodFrom } from "./mood";
 import { requestReelScene, requestReelVideo } from "./reel-provider";
 
 const MAX_IMAGE = 900_000;
 
-export type StartReelResult = { ok: true; requestId: string } | { ok: false; error: string };
+export type StartReelResult =
+  | { ok: true; requestId: string }
+  | { ok: true; media: string; mime: string }
+  | { ok: false; error: string };
 
 export type PullReelResult =
   | { ok: true; status: "pending" }
@@ -55,7 +60,7 @@ async function toGif(mp4: Uint8Array): Promise<{ mime: string; bytes: Buffer } |
 
 export const startReel = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { portrait?: unknown; name?: unknown; setting?: unknown };
+    const row = (input ?? {}) as { portrait?: unknown; name?: unknown; setting?: unknown; scene?: unknown; mood?: unknown };
     const portrait = typeof row.portrait === "string" ? row.portrait : "";
     if (!portrait.startsWith("data:image/") || portrait.length > MAX_IMAGE) {
       throw new Error("The portrait is too big to film.");
@@ -64,25 +69,29 @@ export const startReel = createServerFn({ method: "POST" })
       portrait,
       name: clip(row.name, 24),
       setting: clip(row.setting, 240),
+      scene: clip(row.scene, 200),
+      mood: moodFrom(row.mood),
     };
   })
   .handler(async ({ data}): Promise<StartReelResult> => {
-    const xaiKey = process.env.XAI_API_KEY;
-    const geminiKey = process.env.GEMINI_API_KEY;
-    if (!xaiKey && !geminiKey) return { ok: false, error: "Filming isn't available right now." };
-    if (data.setting.length < 2) return { ok: false, error: "They need a home before a scene." };
-    try {
-      const scene = await requestReelScene(xaiKey ?? "", data.portrait, data.setting);
-      if (!scene.ok) return { ok: false, error: scene.error };
-      // Video generation is still xAI-only (async requestId + poll).
-      if (!xaiKey) return { ok: false, error: "Video filming needs the xAI key. Scene images can still use Gemini." };
-      const video = await requestReelVideo(xaiKey, scene.url, data.name);
-      if (!video.ok) return { ok: false, error: video.error };
-      return { ok: true, requestId: video.requestId };
-    } catch (err) {
-      console.error("startReel", err instanceof Error ? err.message : "failed");
-      return { ok: false, error: "That didn't work. Try once more." };
+    const { allow, TIRED } = await import("./guard.server");
+    if (!(await allow("image"))) return { ok: false, error: TIRED };
+    const { drawImage, paidAllowed } = await import("./ai.server");
+    const still = await drawImage({
+      prompt: momentPrompt({ scene: data.scene, setting: data.setting, mood: MOOD_SHOT[data.mood] }),
+      reference: data.portrait,
+      width: 1024,
+      height: 768,
+    });
+    // No free service makes video, so filming stays off unless the owner turns paid AI on.
+    const xaiKey = process.env.XAI_API_KEY?.trim();
+    if (paidAllowed() && xaiKey && !data.scene) {
+      const scene = still.ok ? { ok: true as const, url: still.image } : await requestReelScene(xaiKey, data.portrait, data.setting);
+      const video = scene.ok ? await requestReelVideo(xaiKey, scene.url, data.name) : scene;
+      if (video.ok) return { ok: true, requestId: video.requestId };
     }
+    if (!still.ok) return { ok: false, error: still.error };
+    return { ok: true, media: still.image, mime: still.image.slice(5, still.image.indexOf(";")) };
   });
 
 export const pullReel = createServerFn({ method: "POST" })
@@ -92,8 +101,9 @@ export const pullReel = createServerFn({ method: "POST" })
     return { requestId };
   })
   .handler(async ({ data}): Promise<PullReelResult> => {
+    const { paidAllowed } = await import("./ai.server");
     const apiKey = process.env.XAI_API_KEY;
-    if (!apiKey) return { ok: false, error: "Filming isn't available right now." };
+    if (!apiKey || !paidAllowed()) return { ok: false, error: "Filming isn't available right now." };
     try {
       const res = await fetch(`https://api.x.ai/v1/videos/${data.requestId}`, {
         headers: { Authorization: `Bearer ${apiKey}` },

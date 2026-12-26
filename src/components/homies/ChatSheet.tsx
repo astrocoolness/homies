@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { askHomie, boredLine } from "@/game/chat";
 import { bioOf, nameOf } from "@/game/content";
+import { moodOf } from "@/game/mood";
+import { personaOf } from "@/game/personas";
 import { playSound } from "@/game/sfx";
+import { factsOf } from "@/game/situations/engine";
 import { useHomies } from "@/game/store";
 
 type Msg = { who: "you" | "them"; text: string };
@@ -10,6 +13,16 @@ type Thread = { messages: Msg[]; answers: number; sleepPings: number; done: bool
 
 const EMPTY: Thread = { messages: [], answers: 0, sleepPings: 0, done: false };
 const memory = new Map<string, Thread>();
+/** Bored wears off. */
+const REFRESH_MS = 10 * 60_000;
+const boredAt = new Map<string, number>();
+
+/** Being asleep only ends the chat until they wake up. */
+function recall(id: string, sleeping: boolean): Thread {
+  const thread = memory.get(id) ?? EMPTY;
+  if (thread.answers >= 3) return Date.now() - (boredAt.get(id) ?? 0) > REFRESH_MS ? EMPTY : thread;
+  return thread.done && !sleeping ? { ...thread, done: false, sleepPings: 0 } : thread;
+}
 
 function voiceOf(id: string, job: string, home: string) {
   const name = nameOf(id);
@@ -22,8 +35,9 @@ function voiceOf(id: string, job: string, home: string) {
 
 export function ChatSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const homie = useHomies((s) => s.save.homies[id]);
+  const save = useHomies((s) => s.save);
   const muted = useHomies((s) => s.save.muted);
-  const [thread, setThread] = useState<Thread>(() => memory.get(id) ?? EMPTY);
+  const [thread, setThread] = useState<Thread>(() => recall(id, !!homie?.sleeping));
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -33,6 +47,11 @@ export function ChatSheet({ id, onClose }: { id: string; onClose: () => void }) 
     const box = scroller.current;
     if (box) box.scrollTop = box.scrollHeight;
   }, [thread.messages, sending]);
+
+  const sleeping = !!homie?.sleeping;
+  useEffect(() => {
+    if (!sleeping) setThread(recall(id, false));
+  }, [id, sleeping]);
 
   if (!homie || homie.hatchedAt == null) return null;
 
@@ -61,7 +80,7 @@ export function ChatSheet({ id, onClose }: { id: string; onClose: () => void }) 
       });
       return;
     }
-    const prior = thread.messages.filter((msg) => msg.who === "you").map((msg) => msg.text).slice(0, 2);
+    const prior = thread.messages.filter((msg, i) => msg.who === "you" && !thread.messages[i + 1]?.text.startsWith(`${name} is asleep`)).map((msg) => msg.text).slice(-2).slice(0, thread.answers);
     const pending: Thread = {
       ...thread,
       messages: [...thread.messages, { who: "you", text: question }],
@@ -76,11 +95,15 @@ export function ChatSheet({ id, onClose }: { id: string; onClose: () => void }) 
           voice: voiceOf(id, profile?.job ?? "", profile?.homeTitle ?? ""),
           question,
           prior,
+          mood: moodOf(homie),
+          persona: personaOf(id, homie),
+          facts: factsOf(save, id),
         },
       });
       const messages: Msg[] = [...pending.messages, { who: "them", text: reply.text }];
-      const answers = prior.length + 1;
+      const answers = thread.answers + 1;
       const done = answers >= 3;
+      if (done) boredAt.set(id, Date.now());
       if (done) messages.push({ who: "them", text: boredLine(id) });
       remember({ messages, answers, sleepPings: thread.sleepPings, done });
       playSound("talk", muted);
@@ -120,7 +143,7 @@ export function ChatSheet({ id, onClose }: { id: string; onClose: () => void }) 
             key={`${index}-${msg.text.slice(0, 12)}`}
             className={
               msg.who === "you"
-                ? "ml-auto max-w-[85%] rounded-2xl bg-tomato px-3 py-2 text-pretty text-paper"
+                ? "ml-auto max-w-[85%] rounded-2xl bg-tomato-deep px-3 py-2 text-pretty text-paper"
                 : "mr-auto max-w-[85%] rounded-2xl bg-paper px-3 py-2 text-pretty text-ink"
             }
           >
@@ -148,7 +171,7 @@ export function ChatSheet({ id, onClose }: { id: string; onClose: () => void }) 
           <button
             type="submit"
             disabled={sending || draft.trim().length === 0}
-            className="min-h-12 shrink-0 rounded-2xl bg-tomato px-4 font-display text-paper disabled:opacity-50"
+            className="min-h-12 shrink-0 rounded-2xl bg-tomato-deep px-4 font-display text-paper disabled:opacity-50"
           >
             Ask
           </button>

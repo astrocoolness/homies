@@ -1,5 +1,14 @@
 # HOMIES
 
-A cozy virtual-pet life sim. Hatch Tony, Betty, and Nori, then keep them fed, rested, and happy as they grow from egg to elder.
+A cozy virtual-pet life sim. Hatch two Homies, keep them fed, rested and happy, and deal with whatever they've gotten into now.
 
-Care for them, watch episodes, visit their rooms, and check their life story. Progress stays in the browser.
+- **Real days or fast days.** Settings switches between a day that matches yours and one that takes 24 minutes.
+- **Situations.** Things happen to them, you decide what to do, and it comes back later. 315 of them, in `src/game/situations/`: a ladder of 100 that each Homie climbs in order (`ladder.ts`), ten stories in ten parts each (`sagas.ts`), some that only happen at a certain hour or date (`moments.ts`), some that only happen to one kind of person (`personas.ts`), and the ones that remember (`arcs.ts`).
+- **Homies of real people.** Make one from a photo and send them the link. They claim it, describe themselves, and connect their FlySpace page.
+- **One house, any phone.** Progress is kept on the device and, once the backend is set up, under a shelf code.
+
+Backend: `BACKEND_SETUP.md`. Before a pull request: `npm run check`.
+
+## Running under a folder
+
+`HOMIES_BASE=/thehomies VITE_PUBLIC_HOSTNAME=rva.guru npm run build` builds the copy served at rva.guru/thehomies. Leave both unset and the app sits at the root of its own site.

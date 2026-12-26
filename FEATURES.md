@@ -1,6 +1,8 @@
 # HOMIES Feature Backlog
 
-Saved 2026-10-31. Specs from planning sessions; not yet built.
+Saved 2026-10-31. Specs from planning sessions.
+
+Built December 2026: the mood system (as "Real days" in Settings, with one save per player instead of one blob per Homie, because catalog Homie IDs are shared between players), photo mode, and shareable cards. Situations and friend links were added alongside.
 
 ## Mood System (specced)
 - Three stats: energy, hunger, mood.

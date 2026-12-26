@@ -21,6 +21,10 @@ import { renderInstallPage } from "./grok-pwa-plugin.mjs";
 
 const TEMPLATE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+// The injector reads this app's own share card from the working directory.
+// These tests are about the injector, so give it a folder with nothing in it.
+process.chdir(mkdtempSync(join(tmpdir(), "grok-pwa-blank-")));
+
 test("injects before </head>", () => {
   const out = injectGrokPwaHead("<html><head><title>x</title></head><body></body></html>");
   assert.match(out, /rel="manifest"/);

@@ -39,13 +39,16 @@ import {
 } from "@/game/content";
 import type { FoodIcon } from "@/game/content";
 import { describe, idsOf, lifeDayOf, STAGE_AT, ageHours } from "@/game/logic";
+import { moodOf } from "@/game/mood";
 import { unlockAudio } from "@/game/sfx";
+import { factsOf } from "@/game/situations/engine";
 import { useHomies } from "@/game/store";
-import type { HomieId, StatKey, View } from "@/game/types";
+import type { StatKey, View } from "@/game/types";
 import { STAGES } from "@/game/types";
 import { SettingsSheet } from "./SettingsSheet";
 import { CustomHome } from "./CustomHome";
 import { ChatSheet } from "./ChatSheet";
+import { SituationSheet, SituationTeaser } from "./SituationCard";
 
 const FOOD_ICONS: Record<FoodIcon, LucideIcon> = {
   cake: Cake,
@@ -58,11 +61,14 @@ const FOOD_ICONS: Record<FoodIcon, LucideIcon> = {
 };
 
 const METERS: { key: StatKey; label: string; icon: LucideIcon }[] = [
-  { key: "hunger", label: "Hunger", icon: Utensils },
-  { key: "rest", label: "Sleep", icon: Moon },
-  { key: "happiness", label: "Happiness", icon: Smile },
-  { key: "cleanliness", label: "Clean", icon: Sparkles },
+  { key: "hunger", label: "Food", icon: Utensils },
   { key: "energy", label: "Energy", icon: Zap },
+  { key: "happiness", label: "Mood", icon: Smile },
+];
+
+const MORE_METERS: { key: StatKey; label: string; icon: LucideIcon }[] = [
+  { key: "rest", label: "Sleep", icon: Moon },
+  { key: "cleanliness", label: "Clean", icon: Sparkles },
   { key: "fun", label: "Fun", icon: Gamepad2 },
   { key: "affection", label: "Affection", icon: Heart },
   { key: "health", label: "Health", icon: Activity },
@@ -89,12 +95,7 @@ export function HomiesApp() {
   }, [boot]);
 
   useEffect(() => {
-    let frame = 0;
-    const loop = () => {
-      catchUp();
-      frame = requestAnimationFrame(loop);
-    };
-    frame = requestAnimationFrame(loop);
+    const timer = window.setInterval(catchUp, 1000);
     const onVis = () => {
       if (document.visibilityState === "visible") {
         unlockAudio();
@@ -109,7 +110,7 @@ export function HomiesApp() {
     const unlock = () => unlockAudio();
     window.addEventListener("pointerdown", unlock);
     return () => {
-      cancelAnimationFrame(frame);
+      window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("pagehide", onHide);
       window.removeEventListener("pointerdown", unlock);
@@ -128,7 +129,7 @@ export function HomiesApp() {
 
   return (
     <main className="flex min-h-dvh justify-center bg-desk md:items-center md:py-6">
-      <section className="relative flex h-dvh w-full max-w-[440px] flex-col bg-cream px-4 pt-4 pb-4 md:h-[min(900px,calc(100dvh-3rem))] md:rounded-[2rem] md:shadow-2xl">
+      <section className="relative flex h-dvh w-full max-w-[440px] flex-col bg-cream px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:h-[min(900px,calc(100dvh-3rem))] md:rounded-[2rem] md:shadow-2xl">
         <Device />
       </section>
     </main>
@@ -145,6 +146,7 @@ function Device() {
   const dismissRecap = useHomies((s) => s.dismissRecap);
   const [settings, setSettings] = useState<null | "home" | "create">(null);
   const [chat, setChat] = useState(false);
+  const situationOpen = useHomies((s) => s.situationOpen);
   bindProfiles(save.homies);
   const id = save.activeId;
   const info = describe(save, id);
@@ -219,13 +221,13 @@ function Device() {
       </div>
 
       <div className="relative mt-3 flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+        <div className="min-h-0 flex-1 overflow-y-auto pb-1">
           {view === "care" && <CareView />}
-          {view === "care" && save.homies[id].hatchedAt != null && <CareDock onChat={() => setChat(true)} />}
           {view === "episode" && <EpisodeView />}
           {view === "home" && <HomeView />}
           {view === "life" && <LifeView />}
         </div>
+        {view === "care" && save.homies[id].hatchedAt != null && <CareDock onChat={() => setChat(true)} />}
         <nav className="mt-2 grid grid-cols-4 gap-1" aria-label="Sections">
           {VIEWS.map((item) => {
             const Icon = item.icon;
@@ -261,7 +263,7 @@ function Device() {
               <button
                 type="button"
                 onClick={dismissRecap}
-                className="mt-4 min-h-12 w-full rounded-2xl bg-tomato font-display text-lg text-paper"
+                className="mt-4 min-h-12 w-full rounded-2xl bg-tomato-deep font-display text-lg text-paper"
               >
                 I'm here
               </button>
@@ -269,6 +271,7 @@ function Device() {
           </div>
         )}
       </div>
+      {situationOpen && <SituationSheet />}
       {chat && save.homies[id]?.hatchedAt != null && <ChatSheet key={id} id={id} onClose={() => setChat(false)} />}
       {settings && (
         <SettingsSheet
@@ -288,7 +291,7 @@ function CareView() {
   const act = useHomies((s) => s.act);
   const joy = useHomies((s) => s.joy);
   const speech = useHomies((s) => s.speech);
-  const setView = useHomies((s) => s.setView);
+  const [more, setMore] = useState(false);
   const id = save.activeId;
   const homie = save.homies[id];
   const info = describe(save, id);
@@ -302,7 +305,7 @@ function CareView() {
         <button
           type="button"
           onClick={() => hatch(id)}
-          className="mt-5 min-h-14 w-full rounded-2xl bg-tomato font-display text-xl text-paper"
+          className="mt-5 min-h-14 w-full rounded-2xl bg-tomato-deep font-display text-xl text-paper"
         >
           Hatch {nameOf(id)}
         </button>
@@ -310,8 +313,7 @@ function CareView() {
     );
   }
 
-  const low = homie.stats.health < 40 || homie.stats.hunger < 26 || homie.stats.affection < 28;
-  const latest = [...save.log].reverse().find((entry) => entry.homieId === id);
+  const mood = moodOf(homie);
 
   return (
     <div className="flex flex-col">
@@ -325,40 +327,34 @@ function CareView() {
           type="button"
           onClick={() => act("talk")}
           aria-label={`Talk to ${nameOf(id)}`}
-          className="mt-8"
+          className="mt-1"
         >
           <img
             key={`${id}-${homie.stage}-${joy}`}
             src={portraitSrc(id, homie.stage)}
             alt={`${nameOf(id)}, ${STAGE_LABEL[homie.stage]}`}
             className={cx(
-              "h-48 w-48 object-contain",
+              "h-[clamp(5.5rem,calc(50dvh-14.5rem),13rem)] w-auto object-contain",
               homie.sleeping ? "homie-bob-slow" : "homie-bob",
-              homie.sick || homie.stats.health < 40 ? "mood-sick" : low ? "mood-low" : undefined,
+              mood === "sick" ? "mood-sick" : mood === "sleepy" || mood === "asleep" ? "mood-sleepy" : mood === "sad" || mood === "hungry" ? "mood-low" : undefined,
             )}
           />
         </button>
       </div>
-      <h1 className="text-center font-display text-4xl leading-none text-ink">{nameOf(id)}</h1>
+      <h1 className="text-center font-display text-3xl leading-none text-ink">{nameOf(id)}</h1>
       <p className="mt-1 text-center text-sm text-ink-soft">
         {STAGE_LABEL[homie.stage]} · Day {lifeDayOf(homie, save.gameMinute)}
       </p>
       <p className="mt-2 text-center font-display text-lg text-balance text-ink">{info.line}</p>
-      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
-        {METERS.map((meter) => (
+      <SituationTeaser />
+      <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2">
+        {(more ? [...METERS, ...MORE_METERS] : METERS).map((meter) => (
           <Meter key={meter.key} label={meter.label} icon={meter.icon} value={homie.stats[meter.key]} />
         ))}
       </div>
-      {latest && (
-        <button
-          type="button"
-          onClick={() => setView("episode")}
-          className="mt-3 rounded-2xl bg-paper px-3 py-3 text-left"
-        >
-          <span className="font-display text-xs tracking-wide text-ink-soft">Episode</span>
-          <span className="mt-0.5 block text-pretty text-sm text-ink">{latest.text}</span>
-        </button>
-      )}
+      <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="mx-auto min-h-11 px-4 text-sm text-ink-soft">
+        {more ? "Less" : "How else are they?"}
+      </button>
     </div>
   );
 }
@@ -408,7 +404,7 @@ function CareDock({ onChat }: { onChat: () => void }) {
         <button
           type="button"
           onClick={() => act("medicine")}
-          className="mb-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-tomato font-display text-paper"
+          className="mb-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-tomato-deep font-display text-paper"
         >
           <Pill className="size-4" aria-hidden />
           Give medicine
@@ -573,10 +569,9 @@ function HomeView() {
 
 function LifeView() {
   const save = useHomies((s) => s.save);
-  const reset = useHomies((s) => s.reset);
   const id = save.activeId;
   const homie = save.homies[id];
-  const [armed, setArmed] = useState(false);
+  const facts = factsOf(save, id);
   const hours = ageHours(homie, save.gameMinute);
   const marks = save.milestones.filter((m) => m.homieId === id).slice().sort((a, b) => a.at - b.at);
 
@@ -616,6 +611,18 @@ function LifeView() {
           </li>
         ))}
       </ul>
+      {facts.length > 0 && (
+        <>
+          <h3 className="mt-5 font-display text-lg text-ink">Currently true</h3>
+          <ul className="mt-2 space-y-1.5">
+            {facts.map((fact) => (
+              <li key={fact} className="text-pretty text-ink">
+                {fact}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h3 className="mt-5 font-display text-lg text-ink">What they've lived</h3>
       <ul className="mt-2 space-y-2">
         {marks.map((mark) => (
@@ -625,13 +632,6 @@ function LifeView() {
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        onClick={() => (armed ? reset() : setArmed(true))}
-        className="mt-8 min-h-11 text-sm text-ink-soft underline decoration-line underline-offset-4"
-      >
-        {armed ? "Really let them go?" : "Start over"}
-      </button>
     </div>
   );
 }

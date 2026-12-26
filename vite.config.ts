@@ -145,7 +145,11 @@ function authPopupPlugin(): Plugin {
 // `0.0.0.0:8080` is the live-preview contract — don't change host/port.
 // The dev server starts once `src/router.tsx` and `src/routes/` exist — see
 // AGENTS.md § "First scaffold".
+/** The folder the app is served from, like "/thehomies/". Its own site is "/". */
+const BASE = `/${(process.env.HOMIES_BASE ?? "").replace(/^\/+|\/+$/g, "")}/`.replace("//", "/");
+
 export default defineConfig(({ command, isPreview }) => ({
+  base: BASE,
   server: {
     host: "0.0.0.0",
     port: 8080,
@@ -171,6 +175,7 @@ export default defineConfig(({ command, isPreview }) => ({
       ? [
           nitro({
             preset: "vercel",
+            baseURL: BASE,
             // Auto-registers server/middleware/* (the PWA install page +
             // manifest + head-tag middleware). Nitro v3 defaults serverDir to
             // false, so removing this silently unwires /?install=1 on deploys.

@@ -1,3 +1,4 @@
+import { personaFrom, type PersonaId } from "./personas";
 import type { CustomProfile, Food, FoodIcon, FoodKind, NeedKey, Pace, Stage } from "./types";
 import { STAGES } from "./types";
 
@@ -24,6 +25,7 @@ export type MintFacts = {
   habit: string;
   stage: Stage;
   neighbors: string[];
+  persona?: PersonaId;
 };
 
 const ICONS = new Set<FoodIcon>(["cake", "utensils", "pizza", "soup", "star", "battery", "zap"]);
@@ -52,23 +54,30 @@ function hour(value: unknown, fallback: number) {
   return n;
 }
 
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1).replace(/\.+$/, "");
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).replace(/\.+$/, "");
+/** "fixes bikes" or "is retired" can follow a name. "bike repair" can't. */
+const isVerb = (text: string) => /^(is|has|[a-z']+[^s\W]s)\b/i.test(text);
+
 export function templateSheet(facts: MintFacts): CustomProfile {
   const name = facts.name;
   const home = facts.home;
   const days = facts.days;
   const habit = facts.habit;
-  const desc = facts.descriptors.join(", ").toLowerCase();
+  const desc = upper(facts.descriptors.join(", ").toLowerCase());
+  const does = isVerb(days) ? `${name} ${lower(days)}` : `${name} is busy with ${lower(days)}`;
+  const quirk = isVerb(habit) ? `${name} ${lower(habit)}` : `${name} has a habit: ${lower(habit)}`;
   const neighbor = facts.neighbors[0];
   const cameo = neighbor ? `${name} thought about ${neighbor} and didn't say why.` : `${name} kept a thought for later.`;
   return {
     name,
     descriptors: facts.descriptors,
     homeTitle: clip(home, 42),
-    homeLine: `${name} lives here. ${habit}`,
+    homeLine: `${name} lives here. ${quirk}.`,
     messy: `The place looks like ${name} left in a hurry.`,
     tidy: `${name} put it back, almost.`,
     job: clip(days, 80),
-    bio: `${desc}. Days go to ${days.toLowerCase()}.`,
+    bio: `${desc ? `${desc}. ` : ""}${does}.`,
     pace: facts.descriptors.includes("Lazy") ? "slow" : facts.descriptors.includes("Curious") || facts.descriptors.includes("Strange") ? "wired" : "steady",
     foods: [
       { id: "fav", name: "The usual", blurb: `What ${name} actually wants.`, kind: "fav", icon: "star" },
@@ -79,44 +88,44 @@ export function templateSheet(facts: MintFacts): CustomProfile {
       ? { bed: 23, wake: 9, work: [11, 17] }
       : { bed: 22, wake: 7, work: [9, 17] },
     portrait: "",
-    hatch: `${name} moved in. ${habit}`,
-    sleep: `${name} went to bed, still thinking about ${days.toLowerCase()}.`,
+    hatch: `${name} moved in. ${quirk}.`,
+    sleep: `${name} went to bed. They said goodnight to the room, by name.`,
     nap: `${name} is napping and will deny it.`,
     collapse: `${name} fell asleep where they were.`,
-    slip: `Days slipped past. ${name} kept the habit: ${habit.charAt(0).toLowerCase()}${habit.slice(1)}`,
+    slip: `Days slipped past. ${quirk}. Some things hold.`,
     sick: `${name} isn't well, and is being quiet about it.`,
     well: `${name} looks like themself again.`,
     wakeEarly: `You woke ${name} early. They will remember.`,
     wakeOk: `${name} is up.`,
-    work: `${name} is out: ${days.toLowerCase()}.`,
+    work: `${does}. They'll be back.`,
     medicine: `${name} took the medicine and made a face.`,
     quips: [
       `${name} is thinking about the day.`,
-      habit,
+      `${quirk}.`,
       `${name} hums something from home.`,
       `${name} has nowhere urgent to be.`,
       cameo,
       `${name} checks the room like it might have news.`,
     ],
     beats: [
-      `${name} spent an hour on ${days.toLowerCase()}.`,
-      `${name} did it again: ${habit.charAt(0).toLowerCase()}${habit.slice(1)}`,
+      `${does}. Today was no exception.`,
+      `${quirk}. It came up twice today.`,
       `${name} came home and stood in the doorway a second too long.`,
       cameo,
       `${name} found something small and kept it.`,
       `${name} almost called someone, then didn't.`,
       `${name} ate standing up and called it a plan.`,
-      `${name} had a strange dream about ${home.toLowerCase()}.`,
+      `${name} dreamed about home, but the doors were soup.`,
     ],
     talk: [
       "You can stay a minute.",
-      `I've been ${days.charAt(0).toLowerCase()}${days.slice(1)}. It's a whole thing.`,
-      habit,
+      "Somebody asked what I do. I told them. They sat down.",
+      "I have one rule. It's a long rule.",
       "I saved you the good part of the day.",
       "Don't fix it. Just be here.",
     ],
     talkAsleep: `You say their name. ${name} answers without waking.`,
-    play: `You spent time with ${name}. ${habit}`,
+    play: `You spent time with ${name}. They kept score. You weren't playing anything.`,
     clean: `${name} got cleaned up and immediately found a new mess.`,
     feed: `${name} ate {food}.`,
     needs: {
@@ -131,13 +140,13 @@ export function templateSheet(facts: MintFacts): CustomProfile {
       baby: "",
       kid: `${name} isn't a baby anymore.`,
       teen: `${name} hit the age of opinions.`,
-      adult: `${name} grew into ${days.toLowerCase()}.`,
+      adult: `${name} grew up. Nothing else about the situation has changed.`,
       elder: `${name} got older, and more certain.`,
     },
     milestones: [
-      { id: "habit", title: `${name} made it a habit: ${habit}`, minHours: 10 },
-      { id: "days", title: `${name} started taking ${days.toLowerCase()} seriously.`, minHours: 36 },
-      { id: "home", title: `${name} decided ${home.toLowerCase()} was really theirs.`, minHours: 80 },
+      { id: "habit", title: `It's official. ${quirk}.`, minHours: 10 },
+      { id: "days", title: `${does}. There's a business card now.`, minHours: 36 },
+      { id: "home", title: `${name} put their name on the mailbox. Above the other name.`, minHours: 80 },
     ],
   };
 }
@@ -268,5 +277,13 @@ export function coerceStoredProfile(raw: unknown): CustomProfile | null {
   sheet.name = name;
   sheet.descriptors = facts.descriptors;
   sheet.portrait = portrait;
+  const persona = personaFrom(row.persona);
+  if (persona) sheet.persona = persona;
+  // These were settled when they moved in. New ids or ages would award them twice.
+  const marks = (Array.isArray(row.milestones) ? row.milestones : [])
+    .map((mark) => ({ id: clip(mark?.id, 24), title: clip(mark?.title, 180), minHours: Number(mark?.minHours) }))
+    .filter((mark) => mark.id && mark.title && Number.isFinite(mark.minHours))
+    .slice(0, 6);
+  if (marks.length) sheet.milestones = marks;
   return sheet;
 }

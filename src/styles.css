@@ -10,6 +10,8 @@
   --color-cream-2: #eadfcd;
   --color-paper: #fffaf3;
   --color-tomato: #e24b3b;
+  /* Tomato for small text and behind light text: 4.5:1 or better on every background here. */
+  --color-tomato-deep: #b93424;
   --color-sage: #3c7a5a;
   --color-sage-soft: #d7efe3;
   --color-desk: #1c1612;
@@ -89,6 +91,9 @@
 }
 .mood-low {
   filter: saturate(0.82);
+}
+.mood-sleepy {
+  filter: brightness(0.86) saturate(0.85);
 }
 
 .grime {

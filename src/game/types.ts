@@ -1,3 +1,6 @@
+import type { PersonaId } from "./personas";
+import type { Situations } from "./situations/types";
+
 export const HOMIE_IDS = ["tony", "betty", "nori"] as const;
 export type BuiltinId = (typeof HOMIE_IDS)[number];
 export type HomieId = string;
@@ -45,6 +48,7 @@ export type NeedKey = "hunger" | "rest" | "cleanliness" | "fun" | "energy" | "af
 
 export type CustomProfile = {
   name: string;
+  persona?: PersonaId;
   descriptors: string[];
   homeTitle: string;
   homeLine: string;
@@ -93,7 +97,16 @@ export type HomieState = {
   lastBeatId: string;
   lastViewed: number;
   profile: CustomProfile | null;
+  /** Wall time they moved in. */
+  bornMs?: number;
+  /** Set when this Homie is a real person who has a link to it. */
+  friend?: FriendTie | null;
 };
+
+export type FriendTie = { status: "open" | "claimed"; flyspace: string; verified: boolean };
+
+/** cozy: their day is your day. fast: a day takes 24 minutes. */
+export type Clock = "cozy" | "fast";
 
 export type LogKind = "life" | "care" | "milestone";
 
@@ -112,7 +125,7 @@ export type MilestoneRecord = {
   title: string;
 };
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 4;
 
 export type Save = {
   version: number;
@@ -125,6 +138,12 @@ export type Save = {
   homies: Record<string, HomieState>;
   log: LogEntry[];
   milestones: MilestoneRecord[];
+  clock: Clock;
+  /** Wall time of the last thing the player did. The newest save wins. */
+  touchedAt: number;
+  /** Homies who left, so another device doesn't bring them back. */
+  released: HomieId[];
+  situations: Situations;
 };
 
 export type View = "care" | "episode" | "home" | "life";

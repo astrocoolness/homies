@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as FriendRouteImport } from './routes/friend'
 import { Route as CliqueIndexRouteImport } from './routes/clique/index'
 import { Route as CliqueLinkRouteImport } from './routes/clique/link'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FriendRoute = FriendRouteImport.update({
+  id: '/friend',
+  path: '/friend',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CliqueIndexRoute = CliqueIndexRouteImport.update({
@@ -31,30 +37,34 @@ const CliqueLinkRoute = CliqueLinkRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/friend': typeof FriendRoute
   '/clique/link': typeof CliqueLinkRoute
   '/clique/': typeof CliqueIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/friend': typeof FriendRoute
   '/clique/link': typeof CliqueLinkRoute
   '/clique': typeof CliqueIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/friend': typeof FriendRoute
   '/clique/link': typeof CliqueLinkRoute
   '/clique/': typeof CliqueIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/clique/link' | '/clique/'
+  fullPaths: '/' | '/friend' | '/clique/link' | '/clique/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/clique/link' | '/clique'
-  id: '__root__' | '/' | '/clique/link' | '/clique/'
+  to: '/' | '/friend' | '/clique/link' | '/clique'
+  id: '__root__' | '/' | '/friend' | '/clique/link' | '/clique/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  FriendRoute: typeof FriendRoute
   CliqueLinkRoute: typeof CliqueLinkRoute
   CliqueIndexRoute: typeof CliqueIndexRoute
 }
@@ -66,6 +76,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/friend': {
+      id: '/friend'
+      path: '/friend'
+      fullPath: '/friend'
+      preLoaderRoute: typeof FriendRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/clique/': {
@@ -87,6 +104,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  FriendRoute: FriendRoute,
   CliqueLinkRoute: CliqueLinkRoute,
   CliqueIndexRoute: CliqueIndexRoute,
 }

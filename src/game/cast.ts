@@ -1,3 +1,4 @@
+import { asset } from "../lib/base";
 import { DESCRIPTORS, templateSheet } from "./sheet";
 import type { CustomProfile, Food, FoodIcon, Stage } from "./types";
 
@@ -116,7 +117,7 @@ const STYLES = ["tony", "betty", "nori"] as const;
 export function originalStylePortrait(id: string) {
   let n = 0;
   for (let i = 0; i < id.length; i += 1) n = (n + id.charCodeAt(i)) % STYLES.length;
-  return `/homies/${STYLES[n]}-{stage}.png`;
+  return asset(`homies/${STYLES[n]}-{stage}.png`);
 }
 
 type Rng = () => number;
@@ -214,14 +215,14 @@ function buildOne(id: string, name: string, rng: Rng): { id: string; profile: Cu
   sheet.hatch = `${name} is here. ${cap(habit)}.`;
   sheet.work = `${name} is out. ${cap(job)}.`;
   sheet.talk = [
-    `You can stay. I was in the middle of ${habit}.`,
-    `Today was ${job}. I saved you the part that didn't fit.`,
-    habit,
-    `Don't ask me to explain ${home.title.toLowerCase()}. It explains itself.`,
+    "You can stay. I was just getting to the good part.",
+    `Ask anybody what I do. They'll say, "${cap(job)}." Then they'll go quiet.`,
+    "I have one rule. It's a long rule.",
+    `Don't ask me to explain the ${home.title.toLowerCase()}. It explains itself.`,
     "I saved you the good part of the day.",
   ];
   sheet.quips = [
-    `${name} is doing it again: ${habit}.`,
+    `${name} ${habit}.`,
     `${name} hums something from ${home.title.toLowerCase()}.`,
     `${cap(job)}. ${name} keeps an eye on it.`,
     `${name} has nowhere urgent to be, and is going anyway.`,

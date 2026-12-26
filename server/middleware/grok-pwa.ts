@@ -25,6 +25,10 @@ import {
   renderWebManifest,
 } from "../../scripts/grok-pwa-shared.mjs";
 
+/** Where the app is mounted: "/" or "/thehomies/". */
+const BASE: string = import.meta.env?.BASE_URL ?? "/";
+const HOST: string | undefined = import.meta.env?.VITE_PUBLIC_HOSTNAME;
+
 interface GrokPwaEvent {
   url: URL;
   req: { method: string; headers: Headers };
@@ -32,7 +36,7 @@ interface GrokPwaEvent {
 
 function requestHost(event: GrokPwaEvent): string {
   return (
-    event.req.headers.get("x-forwarded-host") ?? event.req.headers.get("host") ?? event.url.host
+    HOST ?? event.req.headers.get("x-forwarded-host") ?? event.req.headers.get("host") ?? event.url.host
   );
 }
 
@@ -40,6 +44,7 @@ function injectHeadStreaming(response: Response, host: string): Response {
   const injector = createHeadInjector({
     host,
     site: grokOgIdentity.site,
+    base: BASE,
   });
   const transformed = response.body!.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -67,11 +72,11 @@ export default async function grokPwaMiddleware(
   const method = (event.req.method ?? "GET").toUpperCase();
   if (method !== "GET") return next();
 
-  const path = event.url.pathname;
+  const path = event.url.pathname.startsWith(BASE) ? event.url.pathname.slice(BASE.length - 1) : event.url.pathname;
   const urlWithQuery = path + event.url.search;
 
   if (path === "/__grok/manifest.webmanifest" || path === "/__grok/manifest.json") {
-    return new Response(renderWebManifest(requestHost(event)), {
+    return new Response(renderWebManifest(requestHost(event), BASE, BASE === "/" ? "" : "HOMIES"), {
       headers: {
         "content-type": "application/manifest+json; charset=utf-8",
         "cache-control": "no-cache",
