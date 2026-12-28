@@ -102,7 +102,12 @@ test("timeout never retries a request that might already be generating", async (
 
 test("video uses the generated room and preserves ten-second duration", async () => {
   const calls = provider([{ body: { request_id: "request-12345678" } }]);
-  assert.deepEqual(await requestReelVideo("key", "https://images.example/room.jpg", "Boop"), { ok: true, requestId: "request-12345678" });
+  assert.deepEqual(await requestReelVideo("key", "https://images.example/room.jpg", "Boop"), {
+    ok: true,
+    requestId: "xai_request-12345678",
+    provider: "xai",
+  });
+  assert.equal(calls[0].url, "https://api.x.ai/v1/videos/generations");
   assert.equal(calls[0].body.duration, 10);
   assert.equal(calls[0].body.image.url, "https://images.example/room.jpg");
 });
@@ -116,4 +121,18 @@ test("video credit failures are never retried", async () => {
 test("invalid video response cannot create a pending take", async () => {
   provider([{ body: { request_id: "../not-a-request" } }]);
   assert.equal((await requestReelVideo("key", "room", "Boop")).reason, "response");
+});
+
+test("an OpenRouter key stored as XAI_API_KEY starts OpenRouter video, not api.x.ai", async () => {
+  process.env.XAI_API_KEY = "sk-or-test";
+  const calls = provider([{ status: 202, body: { id: "jobOpenRouter01", status: "pending" } }]);
+  const result = await requestReelVideo("sk-or-test", "data:image/jpeg;base64,room", "Boop");
+  assert.deepEqual(result, { ok: true, requestId: "openrouter_jobOpenRouter01", provider: "openrouter" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://openrouter.ai/api/v1/videos");
+  assert.equal(calls[0].body.model, "x-ai/grok-imagine-video-1.5");
+  assert.equal(calls[0].body.duration, 10);
+  assert.equal(calls[0].body.frame_images[0].frame_type, "first_frame");
+  assert.equal(calls[0].body.frame_images[0].image_url.url, "data:image/jpeg;base64,room");
+  assert.doesNotMatch(JSON.stringify(calls), /api\.x\.ai/);
 });

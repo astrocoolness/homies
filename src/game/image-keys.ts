@@ -65,3 +65,33 @@ export function xaiVideoKey(env: ImageEnv = process.env): string {
   if (!key || isOpenRouterKey(key) || isOpenAiKey(key)) return "";
   return key;
 }
+
+export function openRouterVideoKey(env: ImageEnv = process.env): string {
+  const dedicated = trimKey(env.OPENROUTER_API_KEY);
+  if (dedicated) return dedicated;
+  const xai = trimKey(env.XAI_API_KEY);
+  return isOpenRouterKey(xai) ? xai : "";
+}
+
+export function geminiVideoKey(env: ImageEnv = process.env): string {
+  return trimKey(env.GEMINI_API_KEY);
+}
+
+export type VideoProviderId = "xai" | "openrouter" | "gemini";
+
+export type VideoProvider = {
+  id: VideoProviderId;
+  key: string;
+};
+
+/** Video uses the same stored keys as imaging. OpenRouter keys in XAI_API_KEY count. */
+export function videoProviders(env: ImageEnv = process.env): VideoProvider[] {
+  const providers: VideoProvider[] = [];
+  const xai = xaiVideoKey(env);
+  if (xai) providers.push({ id: "xai", key: xai });
+  const openrouter = openRouterVideoKey(env);
+  if (openrouter) providers.push({ id: "openrouter", key: openrouter });
+  const gemini = geminiVideoKey(env);
+  if (gemini) providers.push({ id: "gemini", key: gemini });
+  return providers;
+}

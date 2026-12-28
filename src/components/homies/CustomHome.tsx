@@ -149,8 +149,32 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
         }
         return;
       }
+      const saveTake = async (media: string, mime: string, note?: string) => {
+        const blob = await mediaToBlob(media, mime);
+        const reel: SavedReel = {
+          id: `r${Date.now().toString(36)}`,
+          homieId: id,
+          caption: sheet.homeTitle,
+          at: Date.now(),
+          mime,
+          blob,
+          note,
+        };
+        await putReel(reel);
+        void publishReel(reel);
+        if (token.current !== mine) return;
+        const rows = await listReels(id);
+        setReels(rows);
+        setPicked(reel.id);
+        setPhase("idle");
+      };
+      if ("status" in started && started.status === "done") {
+        await saveTake(started.media, started.mime, started.note);
+        return;
+      }
+      if (!("requestId" in started)) return;
       if (token.current === mine) setPhase("film");
-      for (let i = 0; i < 30; i += 1) {
+      for (let i = 0; i < 50; i += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 3000));
         const pulled = await pullReel({ data: { requestId: started.requestId } });
         if (!pulled.ok) {
@@ -161,22 +185,7 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
           return;
         }
         if (pulled.status === "pending") continue;
-        const blob = await mediaToBlob(pulled.media, pulled.mime);
-        const reel: SavedReel = {
-          id: `r${Date.now().toString(36)}`,
-          homieId: id,
-          caption: sheet.homeTitle,
-          at: Date.now(),
-          mime: pulled.mime,
-          blob,
-        };
-        await putReel(reel);
-        void publishReel(reel);
-        if (token.current !== mine) return;
-        const rows = await listReels(id);
-        setReels(rows);
-        setPicked(reel.id);
-        setPhase("idle");
+        await saveTake(pulled.media, pulled.mime, pulled.note);
         return;
       }
       if (token.current !== mine) return;
@@ -257,6 +266,11 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
             Animated still
           </span>
         )}
+        {featured?.note && (
+          <span className="absolute bottom-2 left-2 right-2 rounded-2xl bg-black/50 px-2.5 py-1 text-[11px] font-medium text-white">
+            {featured.note}
+          </span>
+        )}
         {dirt > 0.05 && <div className="grime pointer-events-none absolute inset-0" style={{ opacity: dirt }} />}
       </div>
       {reels.length > 1 && (
@@ -304,6 +318,9 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
         {error && <p className="text-pretty text-sm text-tomato">{error}</p>}
         {!featured && !error && phase === "idle" && (
           <p className="text-sm text-ink-soft">A short loop in their room. It stays on this phone.</p>
+        )}
+        {featured && !featured.note && phase === "idle" && (
+          <p className="text-sm text-ink-soft">A filmed loop of them at home.</p>
         )}
       </div>
       <style>{`

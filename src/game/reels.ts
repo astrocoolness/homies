@@ -5,6 +5,7 @@ export type SavedReel = {
   at: number;
   mime: string;
   blob: Blob;
+  note?: string;
 };
 
 const DB_NAME = "homies-reels";
