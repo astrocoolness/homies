@@ -2,7 +2,7 @@
  * Build a ~10s looping GIF from a still of the same Homie. Pure JS so Vercel
  * does not need ffmpeg or other native binaries.
  */
-import { decode as decodeWebp } from "@stacksjs/ts-webp";
+import { decode as decodeWebp, getWebpInfo, parseRiff } from "@stacksjs/ts-webp";
 import gifenc from "gifenc";
 import jpeg from "jpeg-js";
 import pngjs from "pngjs";
@@ -19,6 +19,8 @@ const FRAME_COUNT = 60;
 const DELAY_MS = Math.round(DURATION_MS / FRAME_COUNT);
 const MAX_EDGE = 320;
 const MAX_BYTES = 1_800_000;
+const MAX_DECODE_EDGE = 2048;
+const MAX_DECODE_PIXELS = 2048 * 2048;
 
 type Raster = { width: number; height: number; data: Uint8Array };
 
@@ -28,20 +30,34 @@ function parseDataUrl(value: string): { mime: string; bytes: Buffer } | null {
   return { mime: match[1].toLowerCase(), bytes: Buffer.from(match[2].replace(/\s/g, ""), "base64") };
 }
 
-async function loadStill(image: string): Promise<{ mime: string; bytes: Buffer } | null> {
-  if (image.startsWith("data:image/")) return parseDataUrl(image);
-  if (!image.startsWith("https://")) return null;
-  try {
-    const res = await fetch(image, { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) return null;
-    const mime = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0].trim().toLowerCase();
-    if (!mime.startsWith("image/")) return null;
-    const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length < 32 || bytes.length > 4_000_000) return null;
-    return { mime, bytes };
-  } catch {
-    return null;
+function loadStill(image: string): { mime: string; bytes: Buffer } | null {
+  if (!image.startsWith("data:image/")) return null;
+  return parseDataUrl(image);
+}
+
+function withinDecodeLimit(width: number, height: number) {
+  return width >= 2 && height >= 2 && width <= MAX_DECODE_EDGE && height <= MAX_DECODE_EDGE && width * height <= MAX_DECODE_PIXELS;
+}
+
+function pngSize(bytes: Buffer): { width: number; height: number } | null {
+  if (bytes.length < 24 || bytes[0] !== 0x89 || bytes[1] !== 0x50) return null;
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+function jpegSize(bytes: Buffer): { width: number; height: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 8 < bytes.length) {
+    if (bytes[offset] !== 0xff) return null;
+    const marker = bytes[offset + 1] ?? 0;
+    const size = bytes.readUInt16BE(offset + 2);
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { height: bytes.readUInt16BE(offset + 5), width: bytes.readUInt16BE(offset + 7) };
+    }
+    if (size < 2) return null;
+    offset += 2 + size;
   }
+  return null;
 }
 
 function isWebp(mime: string, bytes: Buffer) {
@@ -51,14 +67,20 @@ function isWebp(mime: string, bytes: Buffer) {
 async function decodeStill(mime: string, bytes: Buffer): Promise<Raster | null> {
   try {
     if (mime.includes("png") || (bytes[0] === 0x89 && bytes[1] === 0x50)) {
+      const size = pngSize(bytes);
+      if (!size || !withinDecodeLimit(size.width, size.height)) return null;
       const png = PNG.sync.read(bytes);
       return { width: png.width, height: png.height, data: new Uint8Array(png.data) };
     }
     if (mime.includes("jpeg") || mime.includes("jpg") || bytes[0] === 0xff) {
-      const raw = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
+      const size = jpegSize(bytes);
+      if (!size || !withinDecodeLimit(size.width, size.height)) return null;
+      const raw = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 4.2, maxMemoryUsageInMB: 64 });
       return { width: raw.width, height: raw.height, data: raw.data };
     }
     if (isWebp(mime, bytes)) {
+      const info = getWebpInfo(parseRiff(bytes));
+      if (!withinDecodeLimit(info.width, info.height)) return null;
       const raw = decodeWebp(bytes);
       return { width: raw.width, height: raw.height, data: raw.data instanceof Uint8Array ? raw.data : new Uint8Array(raw.data) };
     }
@@ -178,7 +200,7 @@ export function gifDurationMs(bytes: Uint8Array): number {
 }
 
 export async function animateStillLoop(image: string): Promise<{ mime: "image/gif"; bytes: Buffer; durationMs: number } | null> {
-  const loaded = await loadStill(image);
+  const loaded = loadStill(image);
   if (!loaded) return null;
   const raster = await decodeStill(loaded.mime, loaded.bytes);
   if (!raster || raster.width < 2 || raster.height < 2) return null;

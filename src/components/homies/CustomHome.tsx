@@ -178,7 +178,7 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
       const sceneStill = started.still || portrait;
       for (let i = 0; i < 50; i += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 3000));
-        const pulled = await pullReel({ data: { requestId: started.requestId, still: sceneStill, portrait } });
+        const pulled = await pullReel({ data: { requestId: started.requestId } });
         if (!pulled.ok) {
           if (token.current === mine) {
             setError(pulled.error);
@@ -187,10 +187,11 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
           return;
         }
         if (pulled.status === "pending") continue;
+        if (pulled.status === "needs_fallback") break;
         await saveTake(pulled.media, pulled.mime, pulled.note);
         return;
       }
-      const fallback = await pullReel({ data: { requestId: started.requestId, still: sceneStill, portrait, fallback: true } });
+      const fallback = await pullReel({ data: { requestId: started.requestId, still: sceneStill, fallback: true } });
       if (fallback.ok && fallback.status === "done") {
         await saveTake(fallback.media, fallback.mime, fallback.note);
         return;

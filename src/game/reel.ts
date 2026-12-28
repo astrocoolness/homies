@@ -4,7 +4,8 @@ import { isTransientReelFailure, pollReelVideo, requestReelScene, requestReelVid
 import { LOOP_NOTE, PORTRAIT_LOOP_NOTE, animateStillLoop } from "./reel-loop";
 
 const MAX_IMAGE = 1_600_000;
-const MAX_HTTPS = 400;
+// One still on a fallback request must stay under Vercel's 4.5 MB body cap.
+const MAX_STILL = 2_500_000;
 // Base64 JSON must stay under Vercel's 4.5 MB response cap.
 const KEEP_BYTES = 3_100_000;
 
@@ -15,6 +16,7 @@ export type StartReelResult =
 
 export type PullReelResult =
   | { ok: true; status: "pending" }
+  | { ok: true; status: "needs_fallback" }
   | { ok: true; status: "done"; media: string; mime: string; note?: string; bytes?: number }
   | { ok: false; error: string };
 
@@ -27,28 +29,27 @@ function logStage(stage: string, reason: string, status = 0) {
   console.error("[homies/reel]", { stage, status, reason });
 }
 
-function usablePortrait(value: string) {
-  if (value.startsWith("data:image/") && value.length <= MAX_IMAGE) return true;
-  return value.startsWith("https://") && value.length <= MAX_HTTPS;
+function dataImage(value: string, max: number) {
+  return value.startsWith("data:image/") && value.length <= max ? value : "";
 }
 
-async function materializePortrait(portrait: string): Promise<string | null> {
-  if (portrait.startsWith("data:image/")) return portrait;
-  if (!portrait.startsWith("https://")) return null;
+async function materializeProviderStill(image: string): Promise<string | null> {
+  if (image.startsWith("data:image/")) return image;
+  if (!image.startsWith("https://")) return null;
   try {
-    const res = await fetch(portrait, { signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(image, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) return null;
     const mime = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0].trim() || "image/jpeg";
     if (!mime.startsWith("image/")) return null;
     const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length < 32 || bytes.length > 1_200_000) return null;
+    if (bytes.length < 32 || bytes.length > 1_800_000) return null;
     return `data:${mime};base64,${bytes.toString("base64")}`;
   } catch {
     return null;
   }
 }
 
-async function finishVideo(bytes: Buffer, still: string, portrait: string): Promise<PullReelResult> {
+async function finishVideo(bytes: Buffer): Promise<PullReelResult> {
   console.error("[homies/reel]", { stage: "download", status: 200, reason: "ok", bytes: bytes.length });
   if (bytes.length <= KEEP_BYTES) {
     return {
@@ -60,7 +61,7 @@ async function finishVideo(bytes: Buffer, still: string, portrait: string): Prom
     };
   }
   logStage("convert", "too_heavy", bytes.length);
-  return fallbackLoop(still, portrait, LOOP_NOTE);
+  return { ok: true, status: "needs_fallback" };
 }
 
 async function fallbackLoop(scene: string | null, portrait: string, note: string): Promise<Extract<StartReelResult, { status: "done" }> | { ok: false; error: string }> {
@@ -97,7 +98,7 @@ export const startReel = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const row = (input ?? {}) as { portrait?: unknown; name?: unknown; setting?: unknown };
     const portrait = typeof row.portrait === "string" ? row.portrait : "";
-    if (!usablePortrait(portrait)) {
+    if (!dataImage(portrait, MAX_IMAGE)) {
       throw new Error("The portrait is too big to film.");
     }
     return {
@@ -112,25 +113,20 @@ export const startReel = createServerFn({ method: "POST" })
     if (!(await allowImageRequest())) return { ok: false, error: IMAGE_BUSY };
     const startedAt = Date.now();
     try {
-      const portrait = (await materializePortrait(data.portrait)) ?? data.portrait;
-      if (!portrait.startsWith("data:image/")) {
-        logStage("start", "portrait");
-        return fallbackLoop(null, data.portrait, PORTRAIT_LOOP_NOTE);
-      }
       if (!hasImageProvider()) {
         logStage("film", "no_provider");
-        return fallbackLoop(null, portrait, PORTRAIT_LOOP_NOTE);
+        return fallbackLoop(null, data.portrait, PORTRAIT_LOOP_NOTE);
       }
-      const scene = await requestReelScene("", portrait, data.setting);
-      const still = scene.ok ? scene.url : portrait;
+      const scene = await requestReelScene("", data.portrait, data.setting);
+      const still = scene.ok ? ((await materializeProviderStill(scene.url)) ?? scene.url) : data.portrait;
       if (!scene.ok) logStage("room", scene.reason, scene.status);
 
       const video = await requestReelVideo("", still, data.name);
       console.error("[homies/reel]", { stage: "start", status: 200, reason: video.ok ? "video" : video.reason, ms: Date.now() - startedAt });
-      if (video.ok) return { ok: true, requestId: video.requestId, still };
+      if (video.ok) return { ok: true, requestId: video.requestId, still: dataImage(still, MAX_STILL) || data.portrait };
 
       logStage("film", video.reason, video.status);
-      return fallbackLoop(scene.ok ? scene.url : null, portrait, scene.ok ? LOOP_NOTE : PORTRAIT_LOOP_NOTE);
+      return fallbackLoop(scene.ok ? still : null, data.portrait, scene.ok ? LOOP_NOTE : PORTRAIT_LOOP_NOTE);
     } catch (err) {
       logStage("start", err instanceof Error ? err.message : "failed");
       return { ok: false, error: "That didn't work. Try once more." };
@@ -139,18 +135,13 @@ export const startReel = createServerFn({ method: "POST" })
 
 export const pullReel = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { requestId?: unknown; still?: unknown; portrait?: unknown; fallback?: unknown };
+    const row = (input ?? {}) as { requestId?: unknown; still?: unknown; fallback?: unknown };
     const requestId = typeof row.requestId === "string" ? row.requestId : "";
     if (!/^[A-Za-z0-9_-]{8,120}$/.test(requestId)) throw new Error("Missing take.");
     const still = typeof row.still === "string" ? row.still : "";
-    const portrait = typeof row.portrait === "string" ? row.portrait : "";
     return {
       requestId,
-      still:
-        (still.startsWith("data:image/") && still.length <= 2_500_000) || (still.startsWith("https://") && still.length <= MAX_HTTPS)
-          ? still
-          : "",
-      portrait: usablePortrait(portrait) ? portrait : "",
+      still: dataImage(still, MAX_STILL),
       fallback: row.fallback === true,
     };
   })
@@ -162,23 +153,24 @@ export const pullReel = createServerFn({ method: "POST" })
       logStage("poll", "cross_site", 403);
       return { ok: false, error: "Filming isn't available right now." };
     }
-    const portrait = data.portrait ? ((await materializePortrait(data.portrait)) ?? data.portrait) : "";
-    const still = data.still || portrait;
     try {
       if (data.fallback) {
+        if (!data.still) return { ok: false, error: "The camera couldn't make a loop from this picture. Try once more." };
+        const { allowReelFallback, IMAGE_BUSY } = await import("./image-guard.server");
+        if (!(await allowReelFallback())) return { ok: false, error: IMAGE_BUSY };
         logStage("poll", "window");
-        return fallbackLoop(still, portrait || still, LOOP_NOTE);
+        return fallbackLoop(data.still, data.still, LOOP_NOTE);
       }
       const polled = await pollReelVideo(data.requestId);
       if (!polled.ok) {
         if (isTransientReelFailure(polled.reason)) return { ok: true, status: "pending" };
         logStage("poll", polled.reason, polled.status);
-        return fallbackLoop(still, portrait || still, LOOP_NOTE);
+        return { ok: true, status: "needs_fallback" };
       }
       if (polled.status === "pending") return { ok: true, status: "pending" };
-      return finishVideo(polled.bytes, still, portrait || still);
+      return finishVideo(polled.bytes);
     } catch (err) {
       logStage("poll", err instanceof Error ? err.message : "failed");
-      return fallbackLoop(still, portrait || still, LOOP_NOTE);
+      return { ok: true, status: "needs_fallback" };
     }
   });

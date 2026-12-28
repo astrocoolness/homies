@@ -34,9 +34,12 @@ test("filming no longer dead-ends when the stored key is not a direct xAI key", 
   assert.doesNotMatch(reel, /execFile/);
   assert.doesNotMatch(reel, /"ffmpeg"/);
   assert.match(reel, /allowImageRequest/);
-  assert.match(reel, /https:\/\//);
   assert.match(reel, /fallback: row.fallback === true/);
+  assert.match(reel, /needs_fallback/);
+  assert.match(reel, /allowReelFallback/);
+  assert.doesNotMatch(reel, /materializePortrait/);
   assert.match(home, /filmPortrait/);
+  assert.match(home, /pullReel\(\{ data: \{ requestId: started.requestId \} \}\)/);
   assert.doesNotMatch(home, /src.startsWith\("https:\/\/"\)\) return src/);
 });
 
@@ -93,6 +96,26 @@ test("transient poll failures are classified separately from terminal ones", () 
   assert.equal(isTransientReelFailure("response"), false);
   assert.match(reel, /isTransientReelFailure/);
   assert.match(home, /fallback: true/);
+});
+
+test("a tiny file that claims huge dimensions is rejected before decode", async () => {
+  const png = Buffer.alloc(24);
+  png[0] = 0x89;
+  png[1] = 0x50;
+  png[2] = 0x4e;
+  png[3] = 0x47;
+  png.writeUInt32BE(8000, 16);
+  png.writeUInt32BE(8000, 20);
+  const loop = await animateStillLoop(`data:image/png;base64,${png.toString("base64")}`);
+  assert.equal(loop, null);
+});
+
+test("fallback encodes are quota-limited separately from image generation", async () => {
+  const { resetFallbackQuota, takeFallbackQuota } = await import("../src/game/image-guard.server.ts");
+  resetFallbackQuota();
+  for (let i = 0; i < 4; i += 1) assert.equal(takeFallbackQuota("9.9.9.9", 2_000 + i), true);
+  assert.equal(takeFallbackQuota("9.9.9.9", 2_100), false);
+  assert.equal(takeFallbackQuota("8.8.8.8", 2_100), true);
 });
 
 test("prefixed reel jobs poll the matching provider", async () => {
