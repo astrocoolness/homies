@@ -1,9 +1,30 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
+import { resetImageProviderState } from "../src/game/image-provider.ts";
 import { requestReelScene, requestReelVideo } from "../src/game/reel-provider.ts";
 
-beforeEach(() => mock.method(console, "error", () => {}));
-afterEach(() => mock.restoreAll());
+const saved = {
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  XAI_API_KEY: process.env.XAI_API_KEY,
+  OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+  OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+};
+
+beforeEach(() => {
+  mock.method(console, "error", () => {});
+  resetImageProviderState();
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  process.env.XAI_API_KEY = "test-key";
+});
+afterEach(() => {
+  mock.restoreAll();
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
 
 function provider(responses) {
   const calls = [];
@@ -36,6 +57,7 @@ for (const [status, code, message, reason] of [
   [429, "rate_limit_exceeded", "slow down", "rate_limit"],
   [400, "content_policy_violation", "model refused for safety", "policy"],
   [400, "invalid_image", "invalid portrait", "request"],
+  [400, "invalid-argument", "Incorrect API key provided.", "auth"],
   [500, "internal_error", "model unavailable", "unavailable"],
 ]) {
   test(`${status} ${code} is actionable and never retried`, async () => {

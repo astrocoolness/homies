@@ -1,11 +1,14 @@
 // Server-side provider adapter. Never return provider error bodies or credentials.
-type FailureReason = "auth" | "credits" | "model" | "policy" | "rate_limit" | "request" | "unavailable" | "timeout" | "response";
+import { xaiVideoKey } from "./image-keys.ts";
+import { drawHomieImage, type ImageFailureReason } from "./image-provider.ts";
+
+type FailureReason = ImageFailureReason;
 type Failure = { ok: false; error: string; reason: FailureReason; status: number };
 type JsonObject = Record<string, unknown>;
 type ProviderResult = { ok: true; body: JsonObject } | Failure;
 
 function record(value: unknown): JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : {};
 }
 
 function failure(stage: "room" | "film", status: number, reason: FailureReason): Failure {
@@ -19,6 +22,7 @@ function failure(stage: "room" | "film", status: number, reason: FailureReason):
     unavailable: "The image/video service is temporarily unavailable. Try again later.",
     timeout: "The image/video service took too long. Wait a little before trying again.",
     response: stage === "room" ? "The room service returned no usable image. Try again later." : "The camera returned no usable take. Try again later.",
+    quota: "That's enough drawing for a bit. Wait a few minutes and try again.",
   };
   console.error("[homies/reel]", { stage, status, reason });
   return { ok: false, error: messages[reason], reason, status };
@@ -27,8 +31,10 @@ function failure(stage: "room" | "film", status: number, reason: FailureReason):
 function classify(status: number, body: JsonObject): FailureReason {
   const error = record(body.error);
   const message = [body.code, body.message, typeof body.error === "string" ? body.error : "", error.code, error.message]
-    .filter((value): value is string => typeof value === "string").join(" ").toLowerCase();
-  if (status === 401) return "auth";
+    .filter((value): value is string => typeof value === "string")
+    .join(" ")
+    .toLowerCase();
+  if (status === 401 || /incorrect api key|invalid api key|unauthenticated/.test(message)) return "auth";
   if (status === 402 || /insufficient_quota|credit|spending limit|spend limit|billing|quota.*exceed/.test(message)) return "credits";
   if (/content.?policy|content.?moderation|safety|nsfw|content.?filter/.test(message)) return "policy";
   if ((status === 400 || status === 404) && /model/.test(message) && /not found|not_found|does not exist|unavailable|not available|not.*access|no.*access|unknown|unsupported/.test(message)) return "model";
@@ -54,114 +60,30 @@ async function request(apiKey: string, stage: "room" | "film", path: string, pay
   }
 }
 
-function extractImage(body: JsonObject): string | null {
-  const first = record(Array.isArray(body.data) ? body.data[0] : body);
-  if (typeof first.url === "string" && first.url.startsWith("https://")) return first.url;
-  if (typeof first.b64_json === "string" && first.b64_json.length > 0) {
-    const mime = first.mime_type === "image/png" ? "image/png" : "image/jpeg";
-    return `data:${mime};base64,${first.b64_json}`;
-  }
-  return null;
-}
-
-function parseDataUrl(dataUrl: string): { mime: string; data: string } | null {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!match) return null;
-  return { mime: match[1], data: match[2] };
-}
-
-async function requestReelSceneGemini(key: string, portrait: string, setting: string): Promise<{ ok: true; url: string } | Failure> {
-  const parsed = parseDataUrl(portrait);
-  if (!parsed) return failure("room", 400, "request");
-  try {
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": key,
-      },
-      signal: AbortSignal.timeout(40_000),
-      body: JSON.stringify({
-        model: "gemini-nano-banana-2.1",
-        input: [
-          { type: "text", text: `Place this exact vinyl-toy character inside their home, same face and outfit, full scene, one character only. Setting: ${setting}. Warm toy-like room, no text, no watermark, no extra people.` },
-          { type: "image", mime_type: parsed.mime, data: parsed.data },
-        ],
-        response_format: { type: "image" },
-      }),
-    });
-    if (!res.ok) {
-      const body = record(await res.json().catch(() => null));
-      return failure("room", res.status, classify(res.status, body));
-    }
-    const data = (await res.json()) as {
-      steps?: { content?: { type?: string; data?: string; mime_type?: string }[] }[];
-      output_image?: { data?: string; mime_type?: string };
-    };
-    for (const step of data.steps ?? []) {
-      for (const block of step.content ?? []) {
-        if (block.type === "image" && block.data) {
-          const mime = block.mime_type || "image/png";
-          return { ok: true, url: `data:${mime};base64,${block.data}` };
-        }
-      }
-    }
-    if (data.output_image?.data) {
-      const mime = data.output_image.mime_type || "image/png";
-      return { ok: true, url: `data:${mime};base64,${data.output_image.data}` };
-    }
-    return failure("room", 200, "response");
-  } catch (error) {
-    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    return failure("room", 0, timedOut ? "timeout" : "unavailable");
-  }
-}
-
 export async function requestReelScene(apiKey: string, portrait: string, setting: string): Promise<{ ok: true; url: string } | Failure> {
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (geminiKey) {
-    const gemini = await requestReelSceneGemini(geminiKey, portrait, setting);
-    if (gemini.ok) return gemini;
-    // Fall through to xAI on any Gemini failure
-  }
-  if (!apiKey) return failure("room", 0, "auth");
-  const models = ["grok-imagine-image-2.0", "grok-imagine-image"];
-  for (const [index, model] of models.entries()) {
-    const result = await request(apiKey, "room", "images/edits", {
-      model,
-      prompt: `Place this exact vinyl-toy character inside their home, same face and outfit, full scene, one character only. Setting: ${setting}. Warm toy-like room, no text, no watermark, no extra people.`,
-      image: { url: portrait, type: "image_url" },
-    }, 40_000);
-    if (result.ok) {
-      const url = extractImage(result.body);
-      if (url) return { ok: true, url };
-    } else if (result.reason === "model" && index === 0) {
-      continue;
-    } else if (result.reason === "auth" || result.reason === "credits" || result.reason === "timeout" || result.reason === "unavailable") {
-      return result;
-    }
-  }
-  for (const model of models) {
-    const result = await request(apiKey, "room", "images/generations", {
-      model,
-      prompt: `A cute vinyl toy character with a friendly face, similar style to a collectible figurine, standing in their cozy home. Setting: ${setting}. Warm pastel toy-like room, one character only, no text, no watermark, no extra people. Soft wholesome aesthetic.`,
-      n: 1,
-    }, 40_000);
-    if (result.ok) {
-      const url = extractImage(result.body);
-      if (url) return { ok: true, url };
-    }
-  }
-  return failure("room", 200, "response");
+  const drawn = await drawHomieImage({
+    prompt: `Place this exact vinyl-toy character inside their home, same face and outfit, full scene, one character only. Setting: ${setting}. Warm toy-like room, no text, no watermark, no extra people.`,
+    reference: portrait,
+    kind: "room",
+    timeoutMs: 40_000,
+    env: {
+      ...process.env,
+      XAI_API_KEY: apiKey || process.env.XAI_API_KEY,
+    },
+  });
+  if (drawn.ok) return { ok: true, url: drawn.image };
+  return { ok: false, error: drawn.error, reason: drawn.reason, status: drawn.reason === "rate_limit" ? 429 : 400 };
 }
 
 export async function requestReelVideo(apiKey: string, image: string, name: string): Promise<{ ok: true; requestId: string } | Failure> {
-  // Video stays on xAI (Gemini Omni is sync and doesn't fit the requestId poll contract)
-  if (!apiKey) return failure("film", 0, "auth");
+  const key = apiKey.trim() || xaiVideoKey();
+  if (!key) return failure("film", 0, "auth");
   const models = ["grok-imagine-video-1.5", "grok-imagine-video"];
   for (const [index, model] of models.entries()) {
-    const result = await request(apiKey, "film", "videos/generations", {
-      model, duration: 10, image: { url: image },
+    const result = await request(key, "film", "videos/generations", {
+      model,
+      duration: 10,
+      image: { url: image },
       prompt: `${name || "The homie"} lives for ten seconds in this room. Small natural motion: a glance, a shift, their habit. Camera holds steady. High quality, smooth, no new people, no text.`,
     }, 30_000);
     if (!result.ok) {

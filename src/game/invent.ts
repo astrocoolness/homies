@@ -1,4 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
+import { hasImageProvider } from "./image-keys";
+import { drawHomieImage } from "./image-provider";
 import { chatModel, chatUrl } from "./provider";
 import type { CustomProfile, Stage } from "./types";
 import { STAGES } from "./types";
@@ -103,64 +105,6 @@ function portraitPrompt(facts: MintFacts) {
   return `One cute ${age} vinyl toy character, full body, standing, centered. Chunky rounded limbs, big head, soft matte plastic, gentle studio light. Personality: ${facts.descriptors.join(", ")}. Vibe: ${facts.days}. Plain warm cream background, no scenery, no text, no watermark, no extra people.`;
 }
 
-async function drawPortraitFree(facts: MintFacts): Promise<string | null> {
-  const prompt = encodeURIComponent(portraitPrompt(facts));
-  const seed = Math.floor(Math.random() * 100000);
-  const url = `https://image.pollinations.ai/prompt/${prompt}?width=768&height=768&nologo=true&seed=${seed}`;
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(40_000) });
-    if (!res.ok) return null;
-    const type = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0].trim() || "image/jpeg";
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    return `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
-  } catch {
-    return null;
-  }
-}
-
-async function drawPortraitKeyed(apiKey: string, facts: MintFacts): Promise<string | null> {
-  const isOr = apiKey.startsWith("sk-or-");
-  const endpoint = isOr ? "https://openrouter.ai/api/v1/images" : "https://api.x.ai/v1/images/generations";
-  const models = isOr
-    ? ["x-ai/grok-imagine-image-2.0", "x-ai/grok-imagine-image-quality"]
-    : ["grok-imagine-image-2.0", "grok-imagine-image"];
-
-  for (const model of models) {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(50_000),
-      body: JSON.stringify({
-        model,
-        prompt: portraitPrompt(facts),
-        n: 1,
-      }),
-    });
-    if (!res.ok) {
-      if (res.status === 400 || res.status === 404) continue;
-      return null;
-    }
-    const body = (await res.json()) as {
-      data?: { b64_json?: string; url?: string }[];
-      url?: string;
-      b64_json?: string;
-    };
-    const b64 = body.data?.[0]?.b64_json ?? body.b64_json;
-    if (b64) return `data:image/png;base64,${b64}`;
-    const url = body.data?.[0]?.url ?? body.url;
-    if (!url) continue;
-    const img = await fetch(url, { signal: AbortSignal.timeout(18_000) });
-    if (!img.ok) return null;
-    const type = (img.headers.get("content-type") ?? "image/jpeg").split(";")[0].trim() || "image/jpeg";
-    const bytes = new Uint8Array(await img.arrayBuffer());
-    return `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
-  }
-  return null;
-}
-
 export const inventHomie = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const row = (input ?? {}) as { neighbors?: unknown };
@@ -168,13 +112,19 @@ export const inventHomie = createServerFn({ method: "POST" })
     return { neighbors };
   })
   .handler(async ({ data }): Promise<InventResult> => {
+    if (!hasImageProvider()) return { ok: false, error: "Portrait generation isn't available right now." };
+    const { allowImageRequest, IMAGE_BUSY } = await import("./image-guard.server");
+    if (!(await allowImageRequest())) return { ok: false, error: IMAGE_BUSY };
     const apiKey = process.env.XAI_API_KEY;
     try {
       const invented = await inventSheet(apiKey, data.neighbors);
-      let portrait = await drawPortraitFree(invented.facts);
-      if (!portrait && apiKey) portrait = await drawPortraitKeyed(apiKey, invented.facts);
-      if (!portrait) return { ok: false, error: "Couldn't draw the portrait. Try once more." };
-      invented.sheet.portrait = portrait;
+      const portrait = await drawHomieImage({
+        prompt: portraitPrompt(invented.facts),
+        kind: "portrait",
+        timeoutMs: 50_000,
+      });
+      if (!portrait.ok) return { ok: false, error: portrait.error };
+      invented.sheet.portrait = portrait.image;
       return { ok: true, profile: invented.sheet, stage: invented.facts.stage };
     } catch (err) {
       console.error("inventHomie", err instanceof Error ? err.message : "failed");
