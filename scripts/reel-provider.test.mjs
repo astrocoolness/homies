@@ -123,33 +123,26 @@ test("invalid video response cannot create a pending take", async () => {
   assert.equal((await requestReelVideo("key", "room", "Boop")).reason, "response");
 });
 
-test("an OpenRouter key stored as XAI_API_KEY starts OpenRouter video, not api.x.ai", async () => {
+test("an OpenRouter key stored as XAI_API_KEY does not start paid OpenRouter video", async () => {
   process.env.XAI_API_KEY = "sk-or-test";
-  const calls = provider([{ status: 202, body: { id: "jobOpenRouter01", status: "pending" } }]);
+  const calls = provider([]);
   const result = await requestReelVideo("sk-or-test", "data:image/jpeg;base64,room", "Boop");
-  assert.deepEqual(result, { ok: true, requestId: "openrouter_jobOpenRouter01", provider: "openrouter" });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://openrouter.ai/api/v1/videos");
-  assert.equal(calls[0].body.model, "x-ai/grok-imagine-video-1.5");
-  assert.equal(calls[0].body.duration, 10);
-  assert.equal(calls[0].body.resolution, "480p");
-  assert.equal(calls[0].body.frame_images[0].frame_type, "first_frame");
-  assert.equal(calls[0].body.frame_images[0].image_url.url, "data:image/jpeg;base64,room");
-  assert.doesNotMatch(JSON.stringify(calls), /api\.x\.ai/);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "auth");
+  assert.equal(calls.length, 0);
 });
 
-test("OpenRouter Gemini Omni fallback uses 360p, not 480p", async () => {
+test("Gemini video is used when the stored xAI value is an OpenRouter key", async () => {
   process.env.XAI_API_KEY = "sk-or-test";
-  const calls = provider([
-    { status: 404, body: { error: { code: "model_not_found", message: "The model does not exist" } } },
-    { status: 404, body: { error: { code: "model_not_found", message: "The model does not exist" } } },
-    { status: 202, body: { id: "jobOmniVideo01", status: "pending" } },
-  ]);
-  const result = await requestReelVideo("sk-or-test", "data:image/jpeg;base64,room", "Boop");
-  assert.equal(result.ok, true);
-  assert.equal(calls[2].body.model, "google/gemini-omni-1.2-flash");
-  assert.equal(calls[2].body.resolution, "360p");
-  assert.equal(calls[2].body.duration, 10);
+  process.env.GEMINI_API_KEY = "gemini-key";
+  const calls = provider([{ body: { id: "geminiJob01", status: "pending" } }]);
+  const result = await requestReelVideo("sk-or-test", "data:image/jpeg;base64,cm9vbQ==", "Boop");
+  assert.deepEqual(result, { ok: true, requestId: "gemini_geminiJob01", provider: "gemini" });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /generativelanguage\.googleapis\.com\/v1beta\/interactions/);
+  assert.equal(calls[0].body.model, "gemini-omni-1.2-flash");
+  assert.equal(calls[0].body.response_format.duration, "10s");
+  assert.doesNotMatch(JSON.stringify(calls), /openrouter\.ai|api\.x\.ai/);
 });
 
 test("a transient poll timeout is classified as timeout", async () => {
@@ -158,7 +151,7 @@ test("a transient poll timeout is classified as timeout", async () => {
     throw new DOMException("Timed out", "TimeoutError");
   };
   try {
-    const pending = await pollReelVideo("openrouter_jobOpenRouter01", { XAI_API_KEY: "sk-or-live" });
+    const pending = await pollReelVideo("xai_request-12345678", { XAI_API_KEY: "xai-live" });
     assert.equal(pending.ok, false);
     assert.equal(pending.reason, "timeout");
   } finally {

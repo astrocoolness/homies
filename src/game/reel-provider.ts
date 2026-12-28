@@ -1,7 +1,6 @@
 // Server-side provider adapter. Never return provider error bodies or credentials.
 import {
   geminiVideoKey,
-  openRouterVideoKey,
   videoProviders,
   xaiVideoKey,
   type VideoProviderId,
@@ -19,13 +18,7 @@ export type ReelVideoPoll =
   | { ok: true; status: "done"; bytes: Buffer; mime: "video/mp4" }
   | Failure;
 
-const OPENROUTER_ORIGIN = "https://openrouter.ai";
 const XAI_VIDEO_MODELS = ["grok-imagine-video-1.5", "grok-imagine-video"] as const;
-const OPENROUTER_VIDEO_MODELS = [
-  { id: "x-ai/grok-imagine-video-1.5", duration: 10, resolution: "480p" },
-  { id: "x-ai/grok-imagine-video", duration: 10, resolution: "480p" },
-  { id: "google/gemini-omni-1.2-flash", duration: 10, resolution: "360p" },
-] as const;
 const JOB_ID = /^[A-Za-z0-9_-]{8,80}$/;
 
 function record(value: unknown): JsonObject {
@@ -72,9 +65,11 @@ function prefixed(provider: VideoProviderId, id: string) {
   return `${provider}_${id}`;
 }
 
-export function parseReelRequestId(requestId: string): { provider: VideoProviderId | "legacy"; id: string } | null {
-  const match = /^(xai|openrouter|gemini)_(.+)$/.exec(requestId);
+export function parseReelRequestId(requestId: string): { provider: VideoProviderId | "legacy" | "retired"; id: string } | null {
+  const match = /^(xai|gemini)_(.+)$/.exec(requestId);
   if (match && JOB_ID.test(match[2])) return { provider: match[1] as VideoProviderId, id: match[2] };
+  const retired = /^(openrouter)_(.+)$/.exec(requestId);
+  if (retired && JOB_ID.test(retired[2])) return { provider: "retired", id: retired[2] };
   if (JOB_ID.test(requestId)) return { provider: "legacy", id: requestId };
   return null;
 }
@@ -174,35 +169,6 @@ async function startXaiVideo(key: string, image: string, name: string): Promise<
   return failure("film", 404, "model", "xai");
 }
 
-async function startOpenRouterVideo(key: string, image: string, name: string): Promise<ReelVideoStart> {
-  const frame = (await materializeImage(image)) ?? image;
-  for (const [index, model] of OPENROUTER_VIDEO_MODELS.entries()) {
-    const result = await request(
-      `${OPENROUTER_ORIGIN}/api/v1/videos`,
-      { Authorization: `Bearer ${key}` },
-      {
-        model: model.id,
-        prompt: filmPrompt(name),
-        duration: model.duration,
-        resolution: model.resolution,
-        generate_audio: false,
-        frame_images: [{ type: "image_url", image_url: { url: frame }, frame_type: "first_frame" }],
-      },
-      30_000,
-      "film",
-      "openrouter",
-    );
-    if (!result.ok) {
-      if ((result.reason === "model" || result.reason === "request") && index < OPENROUTER_VIDEO_MODELS.length - 1) continue;
-      return result;
-    }
-    const id = result.body.id;
-    if (typeof id !== "string" || !JOB_ID.test(id)) return failure("film", 200, "response", "openrouter");
-    return { ok: true, requestId: prefixed("openrouter", id), provider: "openrouter" };
-  }
-  return failure("film", 404, "model", "openrouter");
-}
-
 async function startGeminiVideo(key: string, image: string, name: string): Promise<ReelVideoStart> {
   const frame = await materializeImage(image);
   const parsed = frame ? parseDataUrl(frame) : null;
@@ -244,12 +210,7 @@ export async function requestReelVideo(apiKey: string, image: string, name: stri
 
   let last: Failure | null = null;
   for (const provider of providers) {
-    const started =
-      provider.id === "xai"
-        ? await startXaiVideo(provider.key, image, name)
-        : provider.id === "openrouter"
-          ? await startOpenRouterVideo(provider.key, image, name)
-          : await startGeminiVideo(provider.key, image, name);
+    const started = provider.id === "xai" ? await startXaiVideo(provider.key, image, name) : await startGeminiVideo(provider.key, image, name);
     if (started.ok) return started;
     last = started;
     if (started.reason === "policy" || started.reason === "request") return started;
@@ -304,29 +265,6 @@ async function pollXai(key: string, id: string): Promise<ReelVideoPoll> {
   return { ok: true, status: "done", bytes, mime: "video/mp4" };
 }
 
-async function pollOpenRouter(key: string, id: string): Promise<ReelVideoPoll> {
-  const result = await request(
-    `${OPENROUTER_ORIGIN}/api/v1/videos/${id}`,
-    { Authorization: `Bearer ${key}` },
-    null,
-    20_000,
-    "poll",
-    "openrouter",
-  );
-  if (!result.ok) return result;
-  const status = String(result.body.status ?? "").toLowerCase();
-  if (status === "failed" || status === "cancelled" || status === "expired") return failure("poll", 200, "response", "openrouter");
-  if (status !== "completed") return { ok: true, status: "pending" };
-  const unsigned = Array.isArray(result.body.unsigned_urls) ? result.body.unsigned_urls : [];
-  const contentUrl =
-    (typeof unsigned[0] === "string" && unsigned[0].startsWith(`${OPENROUTER_ORIGIN}/api/v1/videos/`)
-      ? unsigned[0]
-      : `${OPENROUTER_ORIGIN}/api/v1/videos/${id}/content`);
-  const bytes = await downloadBytes(contentUrl, { Authorization: `Bearer ${key}` });
-  if (!bytes) return { ok: true, status: "pending" };
-  return { ok: true, status: "done", bytes, mime: "video/mp4" };
-}
-
 async function pollGemini(key: string, id: string): Promise<ReelVideoPoll> {
   const result = await request(
     `https://generativelanguage.googleapis.com/v1beta/interactions/${id}`,
@@ -357,11 +295,7 @@ async function pollGemini(key: string, id: string): Promise<ReelVideoPoll> {
 export async function pollReelVideo(requestId: string, env: NodeJS.ProcessEnv = process.env): Promise<ReelVideoPoll> {
   const parsed = parseReelRequestId(requestId);
   if (!parsed) return failure("poll", 0, "request");
-  if (parsed.provider === "openrouter" || (parsed.provider === "legacy" && !xaiVideoKey(env) && openRouterVideoKey(env))) {
-    const key = openRouterVideoKey(env);
-    if (!key) return failure("poll", 0, "auth", "openrouter");
-    return pollOpenRouter(key, parsed.id);
-  }
+  if (parsed.provider === "retired") return failure("poll", 0, "model");
   if (parsed.provider === "gemini") {
     const key = geminiVideoKey(env);
     if (!key) return failure("poll", 0, "auth", "gemini");

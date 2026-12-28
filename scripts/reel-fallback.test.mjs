@@ -43,16 +43,17 @@ test("filming no longer dead-ends when the stored key is not a direct xAI key", 
   assert.doesNotMatch(home, /src.startsWith\("https:\/\/"\)\) return src/);
 });
 
-test("OpenRouter keys stored as XAI_API_KEY are video providers", () => {
+test("OpenRouter keys stored as XAI_API_KEY are not video providers", () => {
   assert.equal(xaiVideoKey({ XAI_API_KEY: "sk-or-live" }), "");
   assert.deepEqual(
     videoProviders({ GEMINI_API_KEY: "gemini-key", XAI_API_KEY: "sk-or-live" }).map((item) => item.id),
-    ["openrouter", "gemini"],
+    ["gemini"],
   );
   assert.deepEqual(
     videoProviders({ XAI_API_KEY: "xai-real" }).map((item) => item.id),
     ["xai"],
   );
+  assert.deepEqual(videoProviders({ XAI_API_KEY: "sk-or-live", OPENROUTER_API_KEY: "sk-or-extra" }).map((item) => item.id), []);
 });
 
 test("a still of the same Homie becomes a looping GIF of about ten seconds", async () => {
@@ -60,10 +61,10 @@ test("a still of the same Homie becomes a looping GIF of about ten seconds", asy
   assert.ok(loop);
   assert.equal(loop.mime, "image/gif");
   assert.equal(loop.bytes.subarray(0, 6).toString("ascii"), "GIF89a");
-  assert.equal(loopFrameCount(), 60);
+  assert.ok(loopFrameCount() >= 60);
   assert.ok(loop.durationMs >= 9_000 && loop.durationMs <= 11_000);
   assert.equal(gifDurationMs(loop.bytes), loop.durationMs);
-  assert.ok(loop.bytes.length < 1_800_000);
+  assert.ok(loop.bytes.length < 2_200_000);
 });
 
 test("fallback copy is honest about what was produced", () => {
@@ -118,8 +119,8 @@ test("fallback encodes are quota-limited separately from image generation", asyn
   assert.equal(takeFallbackQuota("8.8.8.8", 2_100), true);
 });
 
-test("prefixed reel jobs poll the matching provider", async () => {
-  assert.deepEqual(parseReelRequestId("openrouter_jobOpenRouter01"), { provider: "openrouter", id: "jobOpenRouter01" });
+test("prefixed reel jobs poll the matching provider, and retired OpenRouter jobs are not polled", async () => {
+  assert.deepEqual(parseReelRequestId("openrouter_jobOpenRouter01"), { provider: "retired", id: "jobOpenRouter01" });
   assert.deepEqual(parseReelRequestId("xai_request-12345678"), { provider: "xai", id: "request-12345678" });
   const calls = [];
   const original = globalThis.fetch;
@@ -128,10 +129,12 @@ test("prefixed reel jobs poll the matching provider", async () => {
     return new Response(JSON.stringify({ status: "pending" }), { status: 200 });
   };
   try {
-    const pending = await pollReelVideo("openrouter_jobOpenRouter01", { XAI_API_KEY: "sk-or-live" });
+    const retired = await pollReelVideo("openrouter_jobOpenRouter01", { XAI_API_KEY: "sk-or-live" });
+    assert.equal(retired.ok, false);
+    assert.equal(calls.length, 0);
+    const pending = await pollReelVideo("xai_request-12345678", { XAI_API_KEY: "xai-live" });
     assert.deepEqual(pending, { ok: true, status: "pending" });
-    assert.equal(calls[0].url, "https://openrouter.ai/api/v1/videos/jobOpenRouter01");
-    assert.equal(calls[0].headers.Authorization, "Bearer sk-or-live");
+    assert.equal(calls[0].url, "https://api.x.ai/v1/videos/request-12345678");
   } finally {
     globalThis.fetch = original;
   }

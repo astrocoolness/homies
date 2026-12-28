@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { hasImageProvider } from "./image-keys";
 import { drawHomieImage } from "./image-provider";
-import { chatModel, chatUrl } from "./provider";
+import { chatRequestBody, chatUrl } from "./provider";
 import type { CustomProfile, Stage } from "./types";
 import { STAGES } from "./types";
 import { DESCRIPTORS, cleanName, clip, sheetFromModel, templateSheet, type MintFacts } from "./sheet";
@@ -48,7 +48,6 @@ async function writeSheet(apiKey: string | undefined, facts: MintFacts): Promise
   const fallback = templateSheet(facts);
   if (!apiKey) return fallback;
   const url = chatUrl(apiKey);
-  const model = chatModel(apiKey);
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -57,8 +56,7 @@ async function writeSheet(apiKey: string | undefined, facts: MintFacts): Promise
         Authorization: `Bearer ${apiKey}`,
       },
       signal: AbortSignal.timeout(20_000),
-      body: JSON.stringify({
-        model,
+      body: JSON.stringify(chatRequestBody(apiKey, {
         temperature: 0.7,
         max_tokens: 1200,
         messages: [
@@ -69,10 +67,10 @@ async function writeSheet(apiKey: string | undefined, facts: MintFacts): Promise
           },
           {
             role: "user",
-            content: `Character facts:\nName: ${facts.name}\nPersonality: ${facts.descriptors.join(", ") || "even-tempered"}\nHome: ${facts.home}\nDays: ${facts.days}\nHabit only they have: ${facts.habit}\nStarting age: ${facts.stage}\nOther homies who may cameo: ${facts.neighbors.join(", ") || "none"}\n\nReturn JSON with keys:\nbio (one sentence), homeTitle (2-4 words), homeLine, messy, tidy, job (short), pace (\"slow\"|\"steady\"|\"wired\"),\nschedule {bed, wake, work:[startHour,endHour]} using 0-23,\nfoods: exactly 3 objects {name, blurb, kind:\"fav\"|\"meal\"|\"junk\", icon:\"cake\"|\"utensils\"|\"pizza\"|\"soup\"|\"star\"|\"battery\"|\"zap\"} one of each kind,\nhatch, sleep, nap, collapse, slip, sick, well, wakeEarly, wakeOk, work, medicine,\nquips: 6 status lines, beats: 8 episode lines about their actual life, talk: 5 first-person lines, talkAsleep, play, clean,\nfeed (must include the token {food}),\nneeds: {hunger, rest, cleanliness, fun, energy, affection},\nstages: {baby:\"\", kid, teen, adult, elder} one sentence each except baby stays empty,\nmilestones: 3 objects {title, minHours} with minHours 8, 36, and 90.\nUse the name ${facts.name}. Keep every line under 140 characters.`,
+            content: `Character facts:\nName: ${facts.name}\nPersonality: ${facts.descriptors.join(", ") || "even-tempered"}\nHome: ${facts.home}\nDays: ${facts.days}\nHabit only they have: ${facts.habit}\nStarting age: ${facts.stage}\nOther homies who may cameo: ${facts.neighbors.join(", ") || "none"}\n\nReturn JSON with keys:\nbio (one sentence), homeTitle (2-4 words), homeLine, messy, tidy, job (short), pace ("slow"|"steady"|"wired"),\nschedule {bed, wake, work:[startHour,endHour]} using 0-23,\nfoods: exactly 3 objects {name, blurb, kind:"fav"|"meal"|"junk", icon:"cake"|"utensils"|"pizza"|"soup"|"star"|"battery"|"zap"} one of each kind,\nhatch, sleep, nap, collapse, slip, sick, well, wakeEarly, wakeOk, work, medicine,\nquips: 6 status lines, beats: 8 episode lines about their actual life, talk: 5 first-person lines, talkAsleep, play, clean,\nfeed (must include the token {food}),\nneeds: {hunger, rest, cleanliness, fun, energy, affection},\nstages: {baby:"", kid, teen, adult, elder} one sentence each except baby stays empty,\nmilestones: 3 objects {title, minHours} with minHours 8, 36, and 90.\nUse the name ${facts.name}. Keep every line under 140 characters.`,
           },
         ],
-      }),
+      })),
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");

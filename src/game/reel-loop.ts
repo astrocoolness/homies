@@ -14,11 +14,10 @@ export const LOOP_NOTE = "Animated from their room scene — the video camera wa
 export const PORTRAIT_LOOP_NOTE = "Animated from their portrait — the room camera wasn't available.";
 
 const DURATION_MS = 10_000;
-const FPS = 6;
-const FRAME_COUNT = 60;
-const DELAY_MS = Math.round(DURATION_MS / FRAME_COUNT);
-const MAX_EDGE = 320;
-const MAX_BYTES = 1_800_000;
+const FPS = 10;
+const FRAME_COUNT = 100;
+const MAX_EDGE = 400;
+const MAX_BYTES = 2_200_000;
 const MAX_DECODE_EDGE = 2048;
 const MAX_DECODE_PIXELS = 2048 * 2048;
 
@@ -115,20 +114,21 @@ function sample(src: Raster, x: number, y: number): [number, number, number, num
   return [channel(0), channel(1), channel(2), channel(3)];
 }
 
-function renderFrame(src: Raster, width: number, height: number, index: number): Uint8Array {
-  const t = index / FRAME_COUNT;
+function renderFrame(src: Raster, width: number, height: number, index: number, frames: number): Uint8Array {
+  const t = index / frames;
   const wave = Math.sin(t * Math.PI * 2);
-  const sway = Math.sin(t * Math.PI * 4);
-  const zoom = 1.05 + 0.045 * wave;
-  const dx = 5 * sway;
-  const dy = 7 * wave;
+  const drift = Math.sin(t * Math.PI * 2 + 0.7);
+  const breath = Math.sin(t * Math.PI * 4);
+  const zoom = 1.07 + 0.028 * wave + 0.008 * breath;
+  const panX = 0.012 * drift;
+  const panY = 0.016 * wave + 0.004 * breath;
   const out = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const sx = ((x + 0.5) / width - 0.5) / zoom + 0.5;
-      const sy = ((y + 0.5) / height - 0.5) / zoom + 0.5;
-      const px = sx * (src.width - 1) + dx;
-      const py = sy * (src.height - 1) + dy;
+      const sx = ((x + 0.5) / width - 0.5) / zoom + 0.5 + panX;
+      const sy = ((y + 0.5) / height - 0.5) / zoom + 0.5 + panY;
+      const px = sx * (src.width - 1);
+      const py = sy * (src.height - 1);
       const [r, g, b, a] = sample(src, px, py);
       const o = (y * width + x) * 4;
       out[o] = r;
@@ -140,17 +140,29 @@ function renderFrame(src: Raster, width: number, height: number, index: number):
   return out;
 }
 
-function encodeGif(src: Raster, maxEdge: number, colors: number): Buffer | null {
+function paletteFromFrames(frames: Uint8Array[], colors: number) {
+  const sampleCount = frames.reduce((sum, frame) => sum + frame.length, 0);
+  const merged = new Uint8Array(sampleCount);
+  let offset = 0;
+  for (const frame of frames) {
+    merged.set(frame, offset);
+    offset += frame.length;
+  }
+  return quantize(merged, colors, { format: "rgb565" });
+}
+
+function encodeGif(src: Raster, maxEdge: number, colors: number, frames: number): Buffer | null {
   const size = fitSize(src.width, src.height, maxEdge);
-  const first = renderFrame(src, size.width, size.height, 0);
-  const palette = quantize(first, colors);
+  const rendered: Uint8Array[] = [];
+  for (let i = 0; i < frames; i += 1) rendered.push(renderFrame(src, size.width, size.height, i, frames));
+  const paletteFrames = [rendered[0]!, rendered[Math.floor(frames / 3)]!, rendered[Math.floor((frames * 2) / 3)]!];
+  const palette = paletteFromFrames(paletteFrames, colors);
   const gif = GIFEncoder();
-  for (let i = 0; i < FRAME_COUNT; i += 1) {
-    const rgba = i === 0 ? first : renderFrame(src, size.width, size.height, i);
+  for (const rgba of rendered) {
     const index = applyPalette(rgba, palette);
     gif.writeFrame(index, size.width, size.height, {
       palette,
-      delay: DELAY_MS,
+      delay: Math.round(DURATION_MS / frames),
       repeat: 0,
     });
   }
@@ -204,12 +216,15 @@ export async function animateStillLoop(image: string): Promise<{ mime: "image/gi
   if (!loaded) return null;
   const raster = await decodeStill(loaded.mime, loaded.bytes);
   if (!raster || raster.width < 2 || raster.height < 2) return null;
-  for (const [edge, colors] of [
-    [MAX_EDGE, 64],
-    [256, 48],
-    [192, 32],
+  for (const [edge, colors, frames] of [
+    [MAX_EDGE, 96, 80],
+    [360, 80, 80],
+    [320, 64, 80],
+    [320, 48, 70],
+    [288, 48, 70],
+    [256, 48, 60],
   ] as const) {
-    const bytes = encodeGif(raster, edge, colors);
+    const bytes = encodeGif(raster, edge, colors, frames);
     if (bytes && bytes.length <= MAX_BYTES) {
       return { mime: "image/gif", bytes, durationMs: gifDurationMs(bytes) };
     }

@@ -24,7 +24,6 @@ type JsonObject = Record<string, unknown>;
 
 const GEMINI_MODELS = ["gemini-nano-banana-2.1", "gemini-2.5-flash-image"] as const;
 const XAI_MODELS = ["grok-imagine-image-2.0", "grok-imagine-image"] as const;
-const OPENROUTER_MODELS = ["x-ai/grok-imagine-image-2.0", "google/gemini-nano-banana-2.1"] as const;
 const OPENAI_MODELS = ["gpt-image-1"] as const;
 
 const cooldownUntil = new Map<ImageProviderId, number>();
@@ -270,31 +269,6 @@ async function drawXai(key: string, prompt: string, reference: string | undefine
   return { ok: false, error: userMessage("model", "portrait"), reason: "model" };
 }
 
-async function drawOpenRouter(key: string, prompt: string, reference: string | undefined, timeout: number): Promise<ImageResult> {
-  for (const [index, model] of OPENROUTER_MODELS.entries()) {
-    const payload: JsonObject = { model, prompt, n: 1, response_format: "b64_json" };
-    if (reference) payload.input_references = [{ type: "image_url", image_url: { url: reference } }];
-    const result = await postJson(
-      "https://openrouter.ai/api/v1/images",
-      { Authorization: `Bearer ${key}` },
-      payload,
-      timeout,
-    );
-    if (!result.ok) {
-      logFailure("openrouter", result.status, result.reason);
-      if (result.reason === "model" && index === 0) continue;
-      markCooldown("openrouter", result.reason);
-      return { ok: false, error: userMessage(result.reason, reference ? "room" : "portrait"), reason: result.reason };
-    }
-    const extracted = extractOpenAiImage(result.body);
-    const image = extracted ? (await materialize(extracted)) ?? (extracted.startsWith("https://") ? extracted : null) : null;
-    if (image) return { ok: true, image, provider: "openrouter" };
-    logFailure("openrouter", 200, "response");
-    return { ok: false, error: userMessage("response", reference ? "room" : "portrait"), reason: "response" };
-  }
-  return { ok: false, error: userMessage("model", "portrait"), reason: "model" };
-}
-
 async function drawOpenAi(key: string, prompt: string, reference: string | undefined, timeout: number): Promise<ImageResult> {
   const model = OPENAI_MODELS[0];
   if (reference) {
@@ -351,7 +325,6 @@ async function drawOpenAi(key: string, prompt: string, reference: string | undef
 async function drawWith(provider: ImageProvider, prompt: string, reference: string | undefined, timeout: number): Promise<ImageResult> {
   if (provider.id === "gemini") return drawGemini(provider.key, prompt, reference, timeout);
   if (provider.id === "xai") return drawXai(provider.key, prompt, reference, timeout);
-  if (provider.id === "openrouter") return drawOpenRouter(provider.key, prompt, reference, timeout);
   return drawOpenAi(provider.key, prompt, reference, timeout);
 }
 
