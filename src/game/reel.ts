@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { hasImageProvider, xaiVideoKey } from "./image-keys";
 import { requestReelScene, requestReelVideo } from "./reel-provider";
 
 const MAX_IMAGE = 900_000;
@@ -67,15 +68,16 @@ export const startReel = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data}): Promise<StartReelResult> => {
-    const xaiKey = process.env.XAI_API_KEY;
-    const geminiKey = process.env.GEMINI_API_KEY;
-    if (!xaiKey && !geminiKey) return { ok: false, error: "Filming isn't available right now." };
+    if (!hasImageProvider()) return { ok: false, error: "Filming isn't available right now." };
     if (data.setting.length < 2) return { ok: false, error: "They need a home before a scene." };
+    const { allowImageRequest, IMAGE_BUSY } = await import("./image-guard.server");
+    if (!(await allowImageRequest())) return { ok: false, error: IMAGE_BUSY };
+    const xaiKey = xaiVideoKey();
     try {
-      const scene = await requestReelScene(xaiKey ?? "", data.portrait, data.setting);
+      const scene = await requestReelScene(xaiKey, data.portrait, data.setting);
       if (!scene.ok) return { ok: false, error: scene.error };
       // Video generation is still xAI-only (async requestId + poll).
-      if (!xaiKey) return { ok: false, error: "Video filming needs the xAI key. Scene images can still use Gemini." };
+      if (!xaiKey) return { ok: false, error: "The room scene is ready, but filming the loop needs the xAI key." };
       const video = await requestReelVideo(xaiKey, scene.url, data.name);
       if (!video.ok) return { ok: false, error: video.error };
       return { ok: true, requestId: video.requestId };
@@ -92,7 +94,7 @@ export const pullReel = createServerFn({ method: "POST" })
     return { requestId };
   })
   .handler(async ({ data}): Promise<PullReelResult> => {
-    const apiKey = process.env.XAI_API_KEY;
+    const apiKey = xaiVideoKey();
     if (!apiKey) return { ok: false, error: "Filming isn't available right now." };
     try {
       const res = await fetch(`https://api.x.ai/v1/videos/${data.requestId}`, {
@@ -100,8 +102,7 @@ export const pullReel = createServerFn({ method: "POST" })
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        console.error("pullReel failed", res.status, detail.slice(0, 500));
+        console.error("pullReel failed", res.status);
         return { ok: false, error: "Lost the camera. Try once more." };
       }
       const body = (await res.json()) as { status?: string; video?: { url?: string } };
