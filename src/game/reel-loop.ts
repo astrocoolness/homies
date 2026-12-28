@@ -2,6 +2,7 @@
  * Build a ~10s looping GIF from a still of the same Homie. Pure JS so Vercel
  * does not need ffmpeg or other native binaries.
  */
+import { decode as decodeWebp } from "@stacksjs/ts-webp";
 import gifenc from "gifenc";
 import jpeg from "jpeg-js";
 import pngjs from "pngjs";
@@ -43,7 +44,11 @@ async function loadStill(image: string): Promise<{ mime: string; bytes: Buffer }
   }
 }
 
-function decodeStill(mime: string, bytes: Buffer): Raster | null {
+function isWebp(mime: string, bytes: Buffer) {
+  return mime.includes("webp") || (bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP");
+}
+
+async function decodeStill(mime: string, bytes: Buffer): Promise<Raster | null> {
   try {
     if (mime.includes("png") || (bytes[0] === 0x89 && bytes[1] === 0x50)) {
       const png = PNG.sync.read(bytes);
@@ -52,6 +57,10 @@ function decodeStill(mime: string, bytes: Buffer): Raster | null {
     if (mime.includes("jpeg") || mime.includes("jpg") || bytes[0] === 0xff) {
       const raw = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
       return { width: raw.width, height: raw.height, data: raw.data };
+    }
+    if (isWebp(mime, bytes)) {
+      const raw = decodeWebp(bytes);
+      return { width: raw.width, height: raw.height, data: raw.data instanceof Uint8Array ? raw.data : new Uint8Array(raw.data) };
     }
   } catch {
     return null;
@@ -171,7 +180,7 @@ export function gifDurationMs(bytes: Uint8Array): number {
 export async function animateStillLoop(image: string): Promise<{ mime: "image/gif"; bytes: Buffer; durationMs: number } | null> {
   const loaded = await loadStill(image);
   if (!loaded) return null;
-  const raster = decodeStill(loaded.mime, loaded.bytes);
+  const raster = await decodeStill(loaded.mime, loaded.bytes);
   if (!raster || raster.width < 2 || raster.height < 2) return null;
   for (const [edge, colors] of [
     [MAX_EDGE, 64],

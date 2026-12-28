@@ -4,7 +4,8 @@ import test from "node:test";
 import { PNG } from "pngjs";
 import { videoProviders, xaiVideoKey } from "../src/game/image-keys.ts";
 import { LOOP_NOTE, animateStillLoop, gifDurationMs, loopFrameCount } from "../src/game/reel-loop.ts";
-import { parseReelRequestId, pollReelVideo } from "../src/game/reel-provider.ts";
+import { encode as encodeWebp } from "@stacksjs/ts-webp";
+import { isTransientReelFailure, parseReelRequestId, pollReelVideo } from "../src/game/reel-provider.ts";
 
 const reel = readFileSync(new URL("../src/game/reel.ts", import.meta.url), "utf8");
 const home = readFileSync(new URL("../src/components/homies/CustomHome.tsx", import.meta.url), "utf8");
@@ -33,6 +34,10 @@ test("filming no longer dead-ends when the stored key is not a direct xAI key", 
   assert.doesNotMatch(reel, /execFile/);
   assert.doesNotMatch(reel, /"ffmpeg"/);
   assert.match(reel, /allowImageRequest/);
+  assert.match(reel, /https:\/\//);
+  assert.match(reel, /fallback: row.fallback === true/);
+  assert.match(home, /filmPortrait/);
+  assert.doesNotMatch(home, /src.startsWith\("https:\/\/"\)\) return src/);
 });
 
 test("OpenRouter keys stored as XAI_API_KEY are video providers", () => {
@@ -70,6 +75,24 @@ test("saved GIF, MP4 and flipbook reels stay playable", () => {
   assert.match(home, /image\/gif|includes\("gif"\)/);
   assert.match(home, /application\/x-homie-frames/);
   assert.match(home, /<video/);
+});
+
+test("a WebP room still becomes the same looping GIF fallback", async () => {
+  const png = PNG.sync.read(Buffer.from(samplePng().split(",")[1], "base64"));
+  const webp = encodeWebp({ data: png.data, width: png.width, height: png.height });
+  const loop = await animateStillLoop(`data:image/webp;base64,${Buffer.from(webp).toString("base64")}`);
+  assert.ok(loop);
+  assert.equal(loop.bytes.subarray(0, 6).toString("ascii"), "GIF89a");
+  assert.ok(loop.durationMs >= 9_000 && loop.durationMs <= 11_000);
+});
+
+test("transient poll failures are classified separately from terminal ones", () => {
+  assert.equal(isTransientReelFailure("timeout"), true);
+  assert.equal(isTransientReelFailure("unavailable"), true);
+  assert.equal(isTransientReelFailure("rate_limit"), true);
+  assert.equal(isTransientReelFailure("response"), false);
+  assert.match(reel, /isTransientReelFailure/);
+  assert.match(home, /fallback: true/);
 });
 
 test("prefixed reel jobs poll the matching provider", async () => {

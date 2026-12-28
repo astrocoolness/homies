@@ -21,7 +21,11 @@ export type ReelVideoPoll =
 
 const OPENROUTER_ORIGIN = "https://openrouter.ai";
 const XAI_VIDEO_MODELS = ["grok-imagine-video-1.5", "grok-imagine-video"] as const;
-const OPENROUTER_VIDEO_MODELS = ["x-ai/grok-imagine-video-1.5", "x-ai/grok-imagine-video", "google/gemini-omni-1.2-flash"] as const;
+const OPENROUTER_VIDEO_MODELS = [
+  { id: "x-ai/grok-imagine-video-1.5", duration: 10, resolution: "480p" },
+  { id: "x-ai/grok-imagine-video", duration: 10, resolution: "480p" },
+  { id: "google/gemini-omni-1.2-flash", duration: 10, resolution: "360p" },
+] as const;
 const JOB_ID = /^[A-Za-z0-9_-]{8,80}$/;
 
 function record(value: unknown): JsonObject {
@@ -177,10 +181,10 @@ async function startOpenRouterVideo(key: string, image: string, name: string): P
       `${OPENROUTER_ORIGIN}/api/v1/videos`,
       { Authorization: `Bearer ${key}` },
       {
-        model,
+        model: model.id,
         prompt: filmPrompt(name),
-        duration: 10,
-        resolution: "480p",
+        duration: model.duration,
+        resolution: model.resolution,
         generate_audio: false,
         frame_images: [{ type: "image_url", image_url: { url: frame }, frame_type: "first_frame" }],
       },
@@ -189,7 +193,7 @@ async function startOpenRouterVideo(key: string, image: string, name: string): P
       "openrouter",
     );
     if (!result.ok) {
-      if (result.reason === "model" && index < OPENROUTER_VIDEO_MODELS.length - 1) continue;
+      if ((result.reason === "model" || result.reason === "request") && index < OPENROUTER_VIDEO_MODELS.length - 1) continue;
       return result;
     }
     const id = result.body.id;
@@ -254,15 +258,22 @@ export async function requestReelVideo(apiKey: string, image: string, name: stri
 }
 
 async function downloadBytes(url: string, headers: Record<string, string> = {}): Promise<Buffer | null> {
-  try {
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(30_000), redirect: "follow" });
-    if (!res.ok) return null;
-    const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length < 1000 || bytes.length > 8_000_000) return null;
-    return bytes;
-  } catch {
-    return null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(30_000), redirect: "follow" });
+      if (!res.ok) continue;
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (bytes.length < 1000 || bytes.length > 8_000_000) return null;
+      return bytes;
+    } catch {
+      /* retry once */
+    }
   }
+  return null;
+}
+
+export function isTransientReelFailure(reason: FailureReason) {
+  return reason === "timeout" || reason === "unavailable" || reason === "rate_limit";
 }
 
 function geminiVideoFrom(body: JsonObject): { data?: string; uri?: string } | null {
@@ -289,7 +300,7 @@ async function pollXai(key: string, id: string): Promise<ReelVideoPoll> {
   const url = record(result.body.video).url;
   if (status !== "done" || typeof url !== "string") return { ok: true, status: "pending" };
   const bytes = await downloadBytes(url);
-  if (!bytes) return failure("download", 0, "unavailable", "xai");
+  if (!bytes) return { ok: true, status: "pending" };
   return { ok: true, status: "done", bytes, mime: "video/mp4" };
 }
 
@@ -312,7 +323,7 @@ async function pollOpenRouter(key: string, id: string): Promise<ReelVideoPoll> {
       ? unsigned[0]
       : `${OPENROUTER_ORIGIN}/api/v1/videos/${id}/content`);
   const bytes = await downloadBytes(contentUrl, { Authorization: `Bearer ${key}` });
-  if (!bytes) return failure("download", 0, "unavailable", "openrouter");
+  if (!bytes) return { ok: true, status: "pending" };
   return { ok: true, status: "done", bytes, mime: "video/mp4" };
 }
 
@@ -337,7 +348,7 @@ async function pollGemini(key: string, id: string): Promise<ReelVideoPoll> {
   }
   if (video?.uri) {
     const bytes = await downloadBytes(video.uri, { "x-goog-api-key": key });
-    if (!bytes) return failure("download", 0, "unavailable", "gemini");
+    if (!bytes) return { ok: true, status: "pending" };
     return { ok: true, status: "done", bytes, mime: "video/mp4" };
   }
   return failure("poll", 200, "response", "gemini");

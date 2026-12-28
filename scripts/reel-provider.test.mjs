@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { resetImageProviderState } from "../src/game/image-provider.ts";
-import { requestReelScene, requestReelVideo } from "../src/game/reel-provider.ts";
+import { pollReelVideo, requestReelScene, requestReelVideo } from "../src/game/reel-provider.ts";
 
 const saved = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
@@ -132,7 +132,36 @@ test("an OpenRouter key stored as XAI_API_KEY starts OpenRouter video, not api.x
   assert.equal(calls[0].url, "https://openrouter.ai/api/v1/videos");
   assert.equal(calls[0].body.model, "x-ai/grok-imagine-video-1.5");
   assert.equal(calls[0].body.duration, 10);
+  assert.equal(calls[0].body.resolution, "480p");
   assert.equal(calls[0].body.frame_images[0].frame_type, "first_frame");
   assert.equal(calls[0].body.frame_images[0].image_url.url, "data:image/jpeg;base64,room");
   assert.doesNotMatch(JSON.stringify(calls), /api\.x\.ai/);
+});
+
+test("OpenRouter Gemini Omni fallback uses 360p, not 480p", async () => {
+  process.env.XAI_API_KEY = "sk-or-test";
+  const calls = provider([
+    { status: 404, body: { error: { code: "model_not_found", message: "The model does not exist" } } },
+    { status: 404, body: { error: { code: "model_not_found", message: "The model does not exist" } } },
+    { status: 202, body: { id: "jobOmniVideo01", status: "pending" } },
+  ]);
+  const result = await requestReelVideo("sk-or-test", "data:image/jpeg;base64,room", "Boop");
+  assert.equal(result.ok, true);
+  assert.equal(calls[2].body.model, "google/gemini-omni-1.2-flash");
+  assert.equal(calls[2].body.resolution, "360p");
+  assert.equal(calls[2].body.duration, 10);
+});
+
+test("a transient poll timeout is classified as timeout", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new DOMException("Timed out", "TimeoutError");
+  };
+  try {
+    const pending = await pollReelVideo("openrouter_jobOpenRouter01", { XAI_API_KEY: "sk-or-live" });
+    assert.equal(pending.ok, false);
+    assert.equal(pending.reason, "timeout");
+  } finally {
+    globalThis.fetch = original;
+  }
 });

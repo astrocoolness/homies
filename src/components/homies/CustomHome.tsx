@@ -13,7 +13,7 @@ function cx(...parts: Array<string | false | undefined>) {
 }
 
 async function filmPortrait(src: string) {
-  if (src.startsWith("data:image/") || src.startsWith("https://")) return src;
+  if (src.startsWith("data:image/")) return src;
   const res = await fetch(src);
   if (!res.ok) throw new Error("portrait");
   const blob = await res.blob();
@@ -135,9 +135,10 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
     setError(null);
     setPhase("room");
     try {
+      const portrait = await filmPortrait(still);
       const started = await startReel({
         data: {
-          portrait: await filmPortrait(still),
+          portrait,
           name: sheet.name,
           setting: `${sheet.homeTitle}. ${sheet.homeLine} Days: ${sheet.job}`,
         },
@@ -174,9 +175,10 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
       }
       if (!("requestId" in started)) return;
       if (token.current === mine) setPhase("film");
+      const sceneStill = started.still || portrait;
       for (let i = 0; i < 50; i += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 3000));
-        const pulled = await pullReel({ data: { requestId: started.requestId } });
+        const pulled = await pullReel({ data: { requestId: started.requestId, still: sceneStill, portrait } });
         if (!pulled.ok) {
           if (token.current === mine) {
             setError(pulled.error);
@@ -188,8 +190,13 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
         await saveTake(pulled.media, pulled.mime, pulled.note);
         return;
       }
+      const fallback = await pullReel({ data: { requestId: started.requestId, still: sceneStill, portrait, fallback: true } });
+      if (fallback.ok && fallback.status === "done") {
+        await saveTake(fallback.media, fallback.mime, fallback.note);
+        return;
+      }
       if (token.current !== mine) return;
-      setError("The filming ran long. Try once more.");
+      setError(fallback.ok ? "The filming ran long. Try once more." : fallback.error);
       setPhase("idle");
     } catch {
       if (token.current !== mine) return;
