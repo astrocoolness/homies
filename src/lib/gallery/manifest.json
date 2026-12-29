@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "updated": "2026-12-28",
+  "days": [
+    {
+      "date": "2026-12-28",
+      "images": [
+        {
+          "id": "tony-2026-12-28",
+          "homieId": "tony",
+          "name": "Tony",
+          "slug": "tony",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/tony.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "betty-2026-12-28",
+          "homieId": "betty",
+          "name": "Betty",
+          "slug": "betty",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/betty.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "nori-2026-12-28",
+          "homieId": "nori",
+          "name": "Nori",
+          "slug": "nori",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/nori.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "homiestoo-1793171244081-2026-12-28",
+          "homieId": "homiestoo-1793171244081",
+          "name": "Moxie Moonwire",
+          "slug": "moxie-moonwire",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/moxie-moonwire.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "homiestoo-1793171244082-2026-12-28",
+          "homieId": "homiestoo-1793171244082",
+          "name": "Professor Pigeon",
+          "slug": "professor-pigeon",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/professor-pigeon.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "homiestoo-1793171244083-2026-12-28",
+          "homieId": "homiestoo-1793171244083",
+          "name": "Velvet Static",
+          "slug": "velvet-static",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/velvet-static.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "recreated-boombap-2026-12-28",
+          "homieId": "recreated-boombap",
+          "name": "boombap",
+          "slug": "boombap",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/boombap.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "recreated-shady-2026-12-28",
+          "homieId": "recreated-shady",
+          "name": "Shady",
+          "slug": "shady",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/shady.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "recreated-weezy-2026-12-28",
+          "homieId": "recreated-weezy",
+          "name": "weezy",
+          "slug": "weezy",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/weezy.webp",
+          "width": 768,
+          "height": 768
+        },
+        {
+          "id": "recreated-big-brian-2026-12-28",
+          "homieId": "recreated-big-brian",
+          "name": "big brian",
+          "slug": "big-brian",
+          "date": "2026-12-28",
+          "src": "/gallery/2026-12-28/big-brian.webp",
+          "width": 768,
+          "height": 768
+        }
+      ]
+    }
+  ]
+}
