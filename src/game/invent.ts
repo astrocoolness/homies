@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { hasImageProvider } from "./image-keys";
 import { drawHomieImage } from "./image-provider";
-import { chatModel, chatUrl } from "./provider";
+import { chatRequestBody, chatUrl } from "./provider";
 import type { CustomProfile, Stage } from "./types";
 import { STAGES } from "./types";
 import { DESCRIPTORS, cleanName, clip, sheetFromModel, templateSheet, type MintFacts } from "./sheet";
@@ -42,7 +42,6 @@ async function inventSheet(apiKey: string | undefined, neighbors: string[]): Pro
     return { facts: fallbackFacts, sheet: templateSheet(fallbackFacts) };
   }
   const url = chatUrl(apiKey);
-  const model = chatModel(apiKey);
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -51,8 +50,7 @@ async function inventSheet(apiKey: string | undefined, neighbors: string[]): Pro
         Authorization: `Bearer ${apiKey}`,
       },
       signal: AbortSignal.timeout(22_000),
-      body: JSON.stringify({
-        model,
+      body: JSON.stringify(chatRequestBody(apiKey, {
         temperature: 0.9,
         max_tokens: 1400,
         messages: [
@@ -68,7 +66,7 @@ Return JSON: name, descriptors (3-4 from: ${DESCRIPTORS.join(", ")}), home, days
 Keep it short and specific.`,
           },
         ],
-      }),
+      })),
     });
     if (!res.ok) throw new Error("llm");
     const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };

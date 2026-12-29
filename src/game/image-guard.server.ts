@@ -67,3 +67,35 @@ export async function allowImageRequest(): Promise<boolean> {
   }
   return takeImageQuota();
 }
+
+const FALLBACK_WINDOW = 4;
+const FALLBACK_DAY = 12;
+const fallbackVisitors = new Map<string, Stamp>();
+const fallbackApp: Stamp = { window: [], day: [] };
+
+export function takeFallbackQuota(id = visitorId(), now = Date.now()): boolean {
+  if (fallbackVisitors.size > 4000) fallbackVisitors.clear();
+  const stamp = fallbackVisitors.get(id) ?? { window: [], day: [] };
+  if (!allowed(stamp, now, FALLBACK_WINDOW, FALLBACK_DAY)) return false;
+  if (!allowed(fallbackApp, now, APP_WINDOW, APP_DAY)) return false;
+  record(stamp, now);
+  record(fallbackApp, now);
+  fallbackVisitors.set(id, stamp);
+  return true;
+}
+
+export function resetFallbackQuota() {
+  fallbackVisitors.clear();
+  fallbackApp.window = [];
+  fallbackApp.day = [];
+}
+
+export async function allowReelFallback(): Promise<boolean> {
+  try {
+    const { assertSameSiteRequest } = await import("@/lib/auth/isolation.server");
+    assertSameSiteRequest();
+  } catch {
+    return false;
+  }
+  return takeFallbackQuota();
+}

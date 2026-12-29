@@ -13,7 +13,7 @@ function cx(...parts: Array<string | false | undefined>) {
 }
 
 async function filmPortrait(src: string) {
-  if (src.startsWith("data:image/") || src.startsWith("https://")) return src;
+  if (src.startsWith("data:image/")) return src;
   const res = await fetch(src);
   if (!res.ok) throw new Error("portrait");
   const blob = await res.blob();
@@ -135,9 +135,10 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
     setError(null);
     setPhase("room");
     try {
+      const portrait = await filmPortrait(still);
       const started = await startReel({
         data: {
-          portrait: await filmPortrait(still),
+          portrait,
           name: sheet.name,
           setting: `${sheet.homeTitle}. ${sheet.homeLine} Days: ${sheet.job}`,
         },
@@ -149,8 +150,33 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
         }
         return;
       }
+      const saveTake = async (media: string, mime: string, note?: string) => {
+        const blob = await mediaToBlob(media, mime);
+        const reel: SavedReel = {
+          id: `r${Date.now().toString(36)}`,
+          homieId: id,
+          caption: sheet.homeTitle,
+          at: Date.now(),
+          mime,
+          blob,
+          note,
+        };
+        await putReel(reel);
+        void publishReel(reel);
+        if (token.current !== mine) return;
+        const rows = await listReels(id);
+        setReels(rows);
+        setPicked(reel.id);
+        setPhase("idle");
+      };
+      if ("status" in started && started.status === "done") {
+        await saveTake(started.media, started.mime, started.note);
+        return;
+      }
+      if (!("requestId" in started)) return;
       if (token.current === mine) setPhase("film");
-      for (let i = 0; i < 30; i += 1) {
+      const sceneStill = started.still || portrait;
+      for (let i = 0; i < 50; i += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 3000));
         const pulled = await pullReel({ data: { requestId: started.requestId } });
         if (!pulled.ok) {
@@ -161,26 +187,17 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
           return;
         }
         if (pulled.status === "pending") continue;
-        const blob = await mediaToBlob(pulled.media, pulled.mime);
-        const reel: SavedReel = {
-          id: `r${Date.now().toString(36)}`,
-          homieId: id,
-          caption: sheet.homeTitle,
-          at: Date.now(),
-          mime: pulled.mime,
-          blob,
-        };
-        await putReel(reel);
-        void publishReel(reel);
-        if (token.current !== mine) return;
-        const rows = await listReels(id);
-        setReels(rows);
-        setPicked(reel.id);
-        setPhase("idle");
+        if (pulled.status === "needs_fallback") break;
+        await saveTake(pulled.media, pulled.mime, pulled.note);
+        return;
+      }
+      const fallback = await pullReel({ data: { requestId: started.requestId, still: sceneStill, fallback: true } });
+      if (fallback.ok && fallback.status === "done") {
+        await saveTake(fallback.media, fallback.mime, fallback.note);
         return;
       }
       if (token.current !== mine) return;
-      setError("The filming ran long. Try once more.");
+      setError(fallback.ok ? "The filming ran long. Try once more." : fallback.error);
       setPhase("idle");
     } catch {
       if (token.current !== mine) return;
@@ -257,6 +274,11 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
             Animated still
           </span>
         )}
+        {featured?.note && (
+          <span className="absolute bottom-2 left-2 right-2 rounded-2xl bg-black/50 px-2.5 py-1 text-[11px] font-medium text-white">
+            {featured.note}
+          </span>
+        )}
         {dirt > 0.05 && <div className="grime pointer-events-none absolute inset-0" style={{ opacity: dirt }} />}
       </div>
       {reels.length > 1 && (
@@ -304,6 +326,9 @@ export function CustomHome({ id, dirt }: { id: string; dirt: number }) {
         {error && <p className="text-pretty text-sm text-tomato">{error}</p>}
         {!featured && !error && phase === "idle" && (
           <p className="text-sm text-ink-soft">A short loop in their room. It stays on this phone.</p>
+        )}
+        {featured && !featured.note && phase === "idle" && (
+          <p className="text-sm text-ink-soft">A filmed loop of them at home.</p>
         )}
       </div>
       <style>{`

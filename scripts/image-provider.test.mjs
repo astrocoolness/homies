@@ -34,15 +34,15 @@ test("live Homies keys select Gemini first, then xAI", () => {
   );
 });
 
-test("an OpenRouter key stored as XAI_API_KEY is not sent to api.x.ai", () => {
+test("an OpenRouter key stored as XAI_API_KEY is not sent to api.x.ai or paid OpenRouter images", () => {
   assert.deepEqual(
     imageProviders({ XAI_API_KEY: "sk-or-test" }).map((item) => item.id),
-    ["openrouter"],
+    [],
   );
   assert.equal(xaiVideoKey({ XAI_API_KEY: "sk-or-test" }), "");
 });
 
-test("optional OpenRouter and OpenAI keys are used only when present", () => {
+test("optional OpenAI keys are used when present, and OpenRouter keys are not image providers", () => {
   assert.deepEqual(
     imageProviders({
       GEMINI_API_KEY: "gemini-key",
@@ -50,7 +50,7 @@ test("optional OpenRouter and OpenAI keys are used only when present", () => {
       OPENROUTER_API_KEY: "sk-or-extra",
       OPENAI_API_KEY: "sk-openai",
     }).map((item) => item.id),
-    ["gemini", "xai", "openrouter", "openai"],
+    ["gemini", "xai", "openai"],
   );
 });
 
@@ -135,17 +135,32 @@ test("only a missing model tries the compatible xAI model once", async () => {
   assert.deepEqual(calls.map((call) => call.body.model), ["grok-imagine-image-2.0", "grok-imagine-image"]);
 });
 
-test("OpenRouter fallback uses the images API and keeps the portrait reference", async () => {
-  const calls = provider([{ body: { data: [{ b64_json: "or" }] } }]);
+test("an OpenRouter-only key does not call paid OpenRouter image models", async () => {
+  const calls = provider([]);
   const result = await drawHomieImage({
     prompt: "a room",
     reference: "data:image/png;base64,portrait",
     kind: "room",
-    env: { XAI_API_KEY: "sk-or-test" },
+    env: { XAI_API_KEY: "sk-or-test", OPENROUTER_API_KEY: "sk-or-extra" },
   });
-  assert.equal(result.ok, true);
-  assert.equal(calls[0].url, "https://openrouter.ai/api/v1/images");
-  assert.equal(calls[0].body.input_references[0].image_url.url, "data:image/png;base64,portrait");
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "auth");
+  assert.equal(calls.length, 0);
+});
+
+test("Gemini 429 does not fall through to a paid OpenRouter image model", async () => {
+  const calls = provider([{ status: 429, body: { error: { message: "Resource exhausted", status: "RESOURCE_EXHAUSTED" } } }]);
+  const result = await drawHomieImage({
+    prompt: "a room",
+    reference: "data:image/jpeg;base64,portrait",
+    kind: "room",
+    env: { GEMINI_API_KEY: "gemini-key", XAI_API_KEY: "sk-or-test" },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "rate_limit");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /generativelanguage\.googleapis\.com/);
+  assert.doesNotMatch(JSON.stringify(calls), /openrouter\.ai/);
 });
 
 test("when every provider fails the user gets a clear error", async () => {

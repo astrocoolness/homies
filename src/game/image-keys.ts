@@ -1,6 +1,6 @@
 /** Server-side key routing for Homies image generation. Never log key values. */
 
-export type ImageProviderId = "gemini" | "xai" | "openrouter" | "openai";
+export type ImageProviderId = "gemini" | "xai" | "openai";
 
 export type ImageProvider = {
   id: ImageProviderId;
@@ -28,9 +28,9 @@ export function isOpenAiKey(key: string): boolean {
 }
 
 /**
- * Live Homies only stores GEMINI_API_KEY and XAI_API_KEY. Optional OpenRouter
- * and OpenAI keys are used when present. An OpenRouter key stored as
- * XAI_API_KEY is routed to OpenRouter instead of api.x.ai.
+ * Live Homies only stores GEMINI_API_KEY and XAI_API_KEY. Optional OpenAI keys
+ * are used when present. An OpenRouter key stored as XAI_API_KEY is never sent
+ * to api.x.ai, and it is not used for paid OpenRouter image models.
  */
 export function imageProviders(env: ImageEnv = process.env): ImageProvider[] {
   const providers: ImageProvider[] = [];
@@ -46,11 +46,9 @@ export function imageProviders(env: ImageEnv = process.env): ImageProvider[] {
   add("gemini", env.GEMINI_API_KEY);
 
   const xai = trimKey(env.XAI_API_KEY);
-  if (xai && isOpenRouterKey(xai)) add("openrouter", xai);
-  else if (xai && isOpenAiKey(xai)) add("openai", xai);
-  else if (xai) add("xai", xai);
+  if (xai && isOpenAiKey(xai)) add("openai", xai);
+  else if (xai && !isOpenRouterKey(xai)) add("xai", xai);
 
-  add("openrouter", env.OPENROUTER_API_KEY);
   add("openai", env.OPENAI_API_KEY);
 
   return providers;
@@ -64,4 +62,25 @@ export function xaiVideoKey(env: ImageEnv = process.env): string {
   const key = trimKey(env.XAI_API_KEY);
   if (!key || isOpenRouterKey(key) || isOpenAiKey(key)) return "";
   return key;
+}
+
+export function geminiVideoKey(env: ImageEnv = process.env): string {
+  return trimKey(env.GEMINI_API_KEY);
+}
+
+export type VideoProviderId = "xai" | "gemini";
+
+export type VideoProvider = {
+  id: VideoProviderId;
+  key: string;
+};
+
+/** Video uses stored xAI and Gemini keys. OpenRouter video models are paid. */
+export function videoProviders(env: ImageEnv = process.env): VideoProvider[] {
+  const providers: VideoProvider[] = [];
+  const xai = xaiVideoKey(env);
+  if (xai) providers.push({ id: "xai", key: xai });
+  const gemini = geminiVideoKey(env);
+  if (gemini) providers.push({ id: "gemini", key: gemini });
+  return providers;
 }
