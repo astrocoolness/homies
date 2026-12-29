@@ -1,0 +1,94 @@
+{
+  "homies": [
+    {
+      "id": "tony",
+      "name": "Tony",
+      "bio": "Lazy, social, impulsive. Will want pancakes.",
+      "portrait": "/homies/tony-adult.png"
+    },
+    {
+      "id": "betty",
+      "name": "Betty",
+      "bio": "Kind and stubborn. The garden answers to her.",
+      "portrait": "/homies/betty-adult.png"
+    },
+    {
+      "id": "nori",
+      "name": "Nori",
+      "bio": "Curious, strange, barely sleeps.",
+      "portrait": "/homies/nori-adult.png"
+    },
+    {
+      "id": "homiestoo-1793171244081",
+      "name": "Moxie Moonwire",
+      "bio": "Trickster and retro-futurist. Hears lies as jazz chords and wants to return a stolen sunrise.",
+      "portrait": "/gallery/2026-12-28/moxie-moonwire.webp"
+    },
+    {
+      "id": "homiestoo-1793171244082",
+      "name": "Professor Pigeon",
+      "bio": "Inventor with a maximalist streak. Builds machines from lost buttons and outdated advice.",
+      "portrait": "/gallery/2026-12-28/professor-pigeon.webp"
+    },
+    {
+      "id": "homiestoo-1793171244083",
+      "name": "Velvet Static",
+      "bio": "Gothic-glam oracle. Predicts disasters, loses keys, and collects unfinished dreams.",
+      "portrait": "/gallery/2026-12-28/velvet-static.webp"
+    },
+    {
+      "id": "recreated-boombap",
+      "name": "boombap",
+      "bio": "Skateboards through the neighborhood with a grin.",
+      "portrait": "/gallery/2026-12-28/boombap.webp"
+    },
+    {
+      "id": "recreated-shady",
+      "name": "Shady",
+      "bio": "Lives on a spaceship and treats every hallway like a dance floor.",
+      "portrait": "/gallery/2026-12-28/shady.webp"
+    },
+    {
+      "id": "recreated-weezy",
+      "name": "weezy",
+      "bio": "Bakes the morning bread and keeps the rolling pin close.",
+      "portrait": "/gallery/2026-12-28/weezy.webp"
+    },
+    {
+      "id": "recreated-big-brian",
+      "name": "big brian",
+      "bio": "Fixes radios at the home workbench.",
+      "portrait": "/gallery/2026-12-28/big-brian.webp"
+    },
+    {
+      "id": "recreated-cathy",
+      "name": "cathy",
+      "bio": "A Homie from the old neighborhood photos.",
+      "portrait": ""
+    },
+    {
+      "id": "recreated-nubi",
+      "name": "Nubi",
+      "bio": "Dreamy. A little house, a quiet cat, juke dancing, and hip-hop.",
+      "portrait": ""
+    },
+    {
+      "id": "recreated-boop",
+      "name": "Boop",
+      "bio": "Lives underground and buys random stuff.",
+      "portrait": ""
+    },
+    {
+      "id": "recreated-bramy",
+      "name": "Bramy",
+      "bio": "A Homie from the old neighborhood photos.",
+      "portrait": ""
+    },
+    {
+      "id": "recreated-doel",
+      "name": "Doel",
+      "bio": "A Homie from the old neighborhood photos.",
+      "portrait": ""
+    }
+  ]
+}

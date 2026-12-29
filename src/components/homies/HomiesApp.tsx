@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Activity,
   Battery,
@@ -6,6 +7,7 @@ import {
   Gamepad2,
   Heart,
   House,
+  Images,
   MessageCircle,
   Moon,
   Pill,
@@ -164,6 +166,13 @@ function Device() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Link
+            to="/gallery"
+            aria-label="Daily gallery"
+            className="flex size-11 items-center justify-center rounded-full bg-paper text-ink"
+          >
+            <Images className="size-5" />
+          </Link>
           <button
             type="button"
             onClick={() => setSettings("home")}

@@ -10,12 +10,21 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiHomiesRouteImport } from './routes/api/homies'
 import { Route as CliqueIndexRouteImport } from './routes/clique/index'
 import { Route as CliqueLinkRouteImport } from './routes/clique/link'
+import { Route as GalleryIndexRouteImport } from './routes/gallery/index'
+import { Route as GalleryHHomieIdRouteImport } from './routes/gallery/h.$homieId'
+import { Route as GalleryDDateSlugRouteImport } from './routes/gallery/d.$date.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHomiesRoute = ApiHomiesRouteImport.update({
+  id: '/api/homies',
+  path: '/api/homies',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CliqueIndexRoute = CliqueIndexRouteImport.update({
@@ -28,35 +37,88 @@ const CliqueLinkRoute = CliqueLinkRouteImport.update({
   path: '/clique/link',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GalleryIndexRoute = GalleryIndexRouteImport.update({
+  id: '/gallery/',
+  path: '/gallery/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GalleryHHomieIdRoute = GalleryHHomieIdRouteImport.update({
+  id: '/gallery/h/$homieId',
+  path: '/gallery/h/$homieId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GalleryDDateSlugRoute = GalleryDDateSlugRouteImport.update({
+  id: '/gallery/d/$date/$slug',
+  path: '/gallery/d/$date/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/homies': typeof ApiHomiesRoute
   '/clique/link': typeof CliqueLinkRoute
   '/clique/': typeof CliqueIndexRoute
+  '/gallery/': typeof GalleryIndexRoute
+  '/gallery/h/$homieId': typeof GalleryHHomieIdRoute
+  '/gallery/d/$date/$slug': typeof GalleryDDateSlugRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/homies': typeof ApiHomiesRoute
   '/clique/link': typeof CliqueLinkRoute
   '/clique': typeof CliqueIndexRoute
+  '/gallery': typeof GalleryIndexRoute
+  '/gallery/h/$homieId': typeof GalleryHHomieIdRoute
+  '/gallery/d/$date/$slug': typeof GalleryDDateSlugRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/homies': typeof ApiHomiesRoute
   '/clique/link': typeof CliqueLinkRoute
   '/clique/': typeof CliqueIndexRoute
+  '/gallery/': typeof GalleryIndexRoute
+  '/gallery/h/$homieId': typeof GalleryHHomieIdRoute
+  '/gallery/d/$date/$slug': typeof GalleryDDateSlugRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/clique/link' | '/clique/'
+  fullPaths:
+    | '/'
+    | '/api/homies'
+    | '/clique/link'
+    | '/clique/'
+    | '/gallery/'
+    | '/gallery/h/$homieId'
+    | '/gallery/d/$date/$slug'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/clique/link' | '/clique'
-  id: '__root__' | '/' | '/clique/link' | '/clique/'
+  to:
+    | '/'
+    | '/api/homies'
+    | '/clique/link'
+    | '/clique'
+    | '/gallery'
+    | '/gallery/h/$homieId'
+    | '/gallery/d/$date/$slug'
+  id:
+    | '__root__'
+    | '/'
+    | '/api/homies'
+    | '/clique/link'
+    | '/clique/'
+    | '/gallery/'
+    | '/gallery/h/$homieId'
+    | '/gallery/d/$date/$slug'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiHomiesRoute: typeof ApiHomiesRoute
   CliqueLinkRoute: typeof CliqueLinkRoute
   CliqueIndexRoute: typeof CliqueIndexRoute
+  GalleryIndexRoute: typeof GalleryIndexRoute
+  GalleryHHomieIdRoute: typeof GalleryHHomieIdRoute
+  GalleryDDateSlugRoute: typeof GalleryDDateSlugRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -66,6 +128,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/homies': {
+      id: '/api/homies'
+      path: '/api/homies'
+      fullPath: '/api/homies'
+      preLoaderRoute: typeof ApiHomiesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/clique/': {
@@ -82,13 +151,38 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CliqueLinkRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/gallery/': {
+      id: '/gallery/'
+      path: '/gallery'
+      fullPath: '/gallery/'
+      preLoaderRoute: typeof GalleryIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gallery/h/$homieId': {
+      id: '/gallery/h/$homieId'
+      path: '/gallery/h/$homieId'
+      fullPath: '/gallery/h/$homieId'
+      preLoaderRoute: typeof GalleryHHomieIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gallery/d/$date/$slug': {
+      id: '/gallery/d/$date/$slug'
+      path: '/gallery/d/$date/$slug'
+      fullPath: '/gallery/d/$date/$slug'
+      preLoaderRoute: typeof GalleryDDateSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiHomiesRoute: ApiHomiesRoute,
   CliqueLinkRoute: CliqueLinkRoute,
   CliqueIndexRoute: CliqueIndexRoute,
+  GalleryIndexRoute: GalleryIndexRoute,
+  GalleryHHomieIdRoute: GalleryHHomieIdRoute,
+  GalleryDDateSlugRoute: GalleryDDateSlugRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
